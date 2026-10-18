@@ -278,6 +278,24 @@ function! vimexplorer#Enter() abort
   endif
 endfunction
 
+function! vimexplorer#OpenExternal() abort
+  let l:bufnr = bufnr('%')
+  if !has_key(s:state, l:bufnr)
+    return
+  endif
+  let l:name = s:NameUnderCursor()
+  if l:name ==# ''
+    return
+  endif
+  let l:target = s:state[l:bufnr].dir . '/' . l:name
+  let l:out = system('xdg-open ' . shellescape(l:target))
+  if v:shell_error !=# 0
+    echohl ErrorMsg
+    echo 'VimExplorer: failed to open: ' . l:target . "\n" . l:out
+    echohl None
+  endif
+endfunction
+
 function! vimexplorer#Up() abort
   let l:bufnr = bufnr('%')
   if !has_key(s:state, l:bufnr)
@@ -533,6 +551,7 @@ function! s:SetupBuffer(dir) abort
   let s:state[l:bufnr].show_header   = get(s:state[l:bufnr], 'show_header',   g:vimexplorer_show_header)
 
   nnoremap <buffer> <silent> <CR>   :call vimexplorer#Enter()<CR>
+  nnoremap <buffer> <silent> gx     :call vimexplorer#OpenExternal()<CR>
   nnoremap <buffer> <silent> -      :call vimexplorer#Up()<CR>
   nnoremap <buffer> <silent> <BS>   :call vimexplorer#Up()<CR>
   nnoremap <buffer> <silent> gh     :call vimexplorer#ToggleHidden()<CR>
@@ -743,6 +762,7 @@ function! vimexplorer#Help() abort
   echo 'VimExplorer key bindings'
   echo '────────────────────────'
   echo '<CR>    Open file / enter directory'
+  echo 'gx      Open entry with xdg-open'
   echo '-       Go up one directory'
   echo '<BS>    Go up one directory'
   echo 'gh      Toggle hidden files'

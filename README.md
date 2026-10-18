@@ -49,6 +49,7 @@ nnoremap <silent> - :VimExplorer<CR>
 | Key       | Action                              |
 |-----------|-------------------------------------|
 | `<CR>`    | Open file / enter directory         |
+| `gx`      | Open entry with `xdg-open`           |
 | `-`       | Go up one directory                 |
 | `<BS>`    | Go up one directory                 |
 | `gh`      | Toggle hidden files                 |

@@ -50,6 +50,7 @@ nnoremap <silent> - :VimExplorer<CR>
 |-----------|-------------------------------------|
 | `<CR>`    | Open file / enter directory         |
 | `gx`      | Open entry with `xdg-open`           |
+| `gcp`     | Copy entry's absolute path          |
 | `-`       | Go up one directory                 |
 | `<BS>`    | Go up one directory                 |
 | `gh`      | Toggle hidden files                 |
@@ -82,6 +83,13 @@ logs/archive/
 **Copy** — `yy` on an entry in one explorer buffer, `p` in another, then `:w` in the destination. Works for files and directories (recursive).
 
 **Move** — same as copy but use `dd` instead of `yy`. The file/directory is moved atomically.
+
+`gcp` keeps the path in Vim's unnamed register and tries the system clipboard
+using `wl-copy`, `xclip`, `xsel`, `pbcopy`, or the editor's clipboard support.
+If those are unavailable, it uses OSC 52 (requires `base64` and a supporting
+terminal; tmux must allow passthrough). The OSC 52 message confirms the request
+was sent, not that the terminal accepted it. If copying fails, the path remains
+in Vim's unnamed register.
 
 ## Configuration
 

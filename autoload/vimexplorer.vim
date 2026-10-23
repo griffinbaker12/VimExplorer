@@ -385,9 +385,55 @@ function! vimexplorer#CopyPath() abort
     return
   endif
   let l:path = s:state[l:bufnr].dir . '/' . l:name
-  call setreg('+', l:path)
   call setreg('"', l:path)
-  echo 'Copied: ' . l:path
+
+  for [l:available, l:command] in [
+        \ [!empty($WAYLAND_DISPLAY) && executable('wl-copy'), 'wl-copy'],
+        \ [!empty($DISPLAY) && executable('xclip'), 'xclip -selection clipboard'],
+        \ [!empty($DISPLAY) && executable('xsel'), 'xsel --clipboard --input'],
+        \ [executable('pbcopy'), 'pbcopy']]
+    if l:available
+      call system(l:command, l:path)
+      if v:shell_error ==# 0
+        echo 'Copied: ' . l:path
+        return
+      endif
+    endif
+  endfor
+
+  if has('nvim') ? has('clipboard') : has('clipboard_working')
+    try
+      if setreg('+', l:path) ==# 0 && getreg('+') ==# l:path
+        echo 'Copied: ' . l:path
+        return
+      endif
+    catch
+      " A missing or broken provider must not prevent terminal fallback.
+    endtry
+  endif
+
+  if executable('base64')
+    let l:encoded = system('base64', l:path)
+    if v:shell_error ==# 0
+      let l:sequence = "\e]52;c;" . substitute(l:encoded, '\_s', '', 'g') . "\x07"
+      if !empty($TMUX)
+        let l:sequence = "\ePtmux;" . substitute(l:sequence, "\e", "\e\e", 'g') . "\e\\"
+      endif
+      try
+        " Write directly to the terminal, even when messages are redirected.
+        if writefile([l:sequence], '/dev/tty', 'b') ==# 0
+          echo 'Sent to terminal clipboard (OSC 52): ' . l:path
+          return
+        endif
+      catch
+        " No controlling terminal (for example, a headless session).
+      endtry
+    endif
+  endif
+
+  echohl WarningMsg
+  echo 'VimExplorer: clipboard unavailable; path kept in unnamed register: ' . l:path
+  echohl None
 endfunction
 
 function! vimexplorer#Yank() abort

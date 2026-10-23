@@ -40,6 +40,7 @@ Recommended mapping in your |vimrc|: >
 
     <CR>        Open file or enter directory under cursor
     gx          Open entry under cursor with xdg-open (absolute path)
+    gcp         Copy entry's absolute path to the clipboard
     -           Go up one directory
     <BS>        Go up one directory
     gh          Toggle display of hidden files (dotfiles)
@@ -53,6 +54,13 @@ Recommended mapping in your |vimrc|: >
     :w          Apply all edits (rename / delete / create / copy / move)
     q           Close the explorer buffer
     ?           Show a brief key binding summary
+
+gcp always keeps the path in the unnamed register. It tries wl-copy, xclip,
+xsel, pbcopy, then the editor's clipboard support. If unavailable, it sends an
+OSC 52 request using base64 and /dev/tty, including tmux passthrough wrapping.
+The terminal must support OSC 52 and tmux must allow passthrough. The OSC 52
+message confirms sending, not clipboard acceptance. If no method works, a
+warning is shown and the path remains available in the unnamed register.
 
 ==============================================================================
 4. EDITING                                              *vimexplorer-editing*

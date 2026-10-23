@@ -25,7 +25,7 @@ class CopyPathTest(unittest.TestCase):
                 script.write_text('#!/bin/sh\n' + ('exit 1\n' if fail else
                                   '/bin/cat > "$CAPTURE"\n'))
                 script.chmod(0o755)
-            if terminal:
+            if terminal and 'base64' not in tools:
                 (bindir / 'base64').symlink_to(shutil.which('base64'))
             directory = tmp / 'files'
             directory.mkdir()
@@ -104,6 +104,22 @@ class CopyPathTest(unittest.TestCase):
             with self.subTest(editor=editor):
                 expected, _, output, _ = self.copy_path(editor, ('wl-copy',), terminal=True, fail=True)
                 self.assertIn(base64.b64encode(expected.encode()), output)
+
+    def test_failed_tool_without_terminal_reports_failure(self):
+        for editor in EDITORS:
+            with self.subTest(editor=editor):
+                _, _, _, result = self.copy_path(editor, ('wl-copy',), fail=True)
+                self.assertIn('clipboard unavailable', result)
+                self.assertNotIn('Copied:', result)
+
+    def test_failed_base64_reports_failure(self):
+        for editor in EDITORS:
+            with self.subTest(editor=editor):
+                _, _, output, result = self.copy_path(
+                    editor, ('base64',), terminal=True, fail=True)
+                self.assertNotIn(b'\x1b]52;', output)
+                self.assertIn('clipboard unavailable', result)
+                self.assertNotIn('Copied:', result)
 
     def test_no_clipboard_reports_failure_but_keeps_vim_register(self):
         for editor in EDITORS:

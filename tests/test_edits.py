@@ -81,6 +81,7 @@ qa!
                     cwd=work, env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 if quiet:
+                    self.assertNotIn('is a directory', result.stdout + result.stderr)
                     self.assertNotIn('[New DIRECTORY]', result.stdout + result.stderr)
                     self.assertNotIn('vimexplorer://', result.stdout + result.stderr)
                 observations = (work / 'result')
@@ -338,15 +339,33 @@ qa!
     def test_directory_navigation_shows_path_once(self):
         self.exercise({'child/file': 'data'}, r"""
             messages clear
-            call vimexplorer#Open($LISTING)
-            call Report(vimexplorer#StatusLine() ==# ' ex  ' . $LISTING)
-            call vimexplorer#Open($LISTING . '/child')
-            call Report(vimexplorer#StatusLine() ==# ' ex  ' . $LISTING . '/child')
+            let shortmess_before = &shortmess
+            execute 'cd ' . fnameescape($LISTING)
+            edit .
+            call Report(vimexplorer#StatusLine() ==# $LISTING)
+            edit child
+            call Report(vimexplorer#StatusLine() ==# $LISTING . '/child')
             normal -
-            call Report(vimexplorer#StatusLine() ==# ' ex  ' . $LISTING)
+            call Report(vimexplorer#StatusLine() ==# $LISTING)
+            execute 'edit ' . fnameescape($LISTING . '/child/file')
+            call Report(&buftype ==# '' && getline(1) ==# 'data')
+            edit .
+            call Report(vimexplorer#StatusLine() ==# $LISTING)
+            sleep 20m
+            call Report(&shortmess ==# shortmess_before)
             let history = execute('messages')
-            call Report(history !~# 'vimexplorer://\|\[New DIRECTORY\]')
-        """, lambda _, output: self.assertEqual(output, ['1'] * 4), quiet=True)
+            call Report(history !~# 'vimexplorer://\|\[New DIRECTORY\]\|is a directory')
+        """, lambda _, output: self.assertEqual(output, ['1'] * 7), quiet=True)
+
+    def test_queued_directory_replaced_by_file_uses_normal_read(self):
+        self.exercise({'target': None}, r"""
+            let path = $LISTING . '/target'
+            execute 'badd ' . fnameescape(path)
+            call delete(path, 'd')
+            call writefile(['replacement'], path)
+            execute 'edit ' . fnameescape(path)
+            call Report(&buftype ==# '' && getline(1) ==# 'replacement')
+        """, lambda _, output: self.assertEqual(output, ['1']))
 
     def test_directory_navigation_uses_default_bindings(self):
         self.exercise({'folder/file.txt': 'file'}, r"""

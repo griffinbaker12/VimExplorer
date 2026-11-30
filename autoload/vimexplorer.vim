@@ -607,7 +607,7 @@ function! vimexplorer#StatusLine() abort
     return ''
   endif
   let l:path = fnamemodify(s:state[l:bufnr].dir, ':~')
-  return ' ex  ' . substitute(l:path, '%', '%%', 'g')
+  return substitute(l:path, '%', '%%', 'g')
 endfunction
 
 function! vimexplorer#Help() abort

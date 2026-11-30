@@ -248,6 +248,13 @@ endfunction
 
 function! vimexplorer#Save() abort
   let l:buffers = filter(map(keys(s:state), 'str2nr(v:val)'), 'bufloaded(v:val) && getbufvar(v:val, "&modified")')
+  let l:current = bufnr('%')
+  let l:selected = ''
+  if index(l:buffers, l:current) >= 0
+    let l:row = s:ParseRow(getline('.'), s:state[l:current].dir)
+    " A nested creation is shown as its first component in this directory.
+    let l:selected = get(split(get(l:row, 'name', ''), '/'), 0, '')
+  endif
   let l:applied = 0
   try
     let l:plan = s:BuildPlan(l:buffers)
@@ -268,7 +275,7 @@ function! vimexplorer#Save() abort
       endfor
     endif
     for l:buf in l:buffers
-      call s:Render(l:buf)
+      call s:Render(l:buf, l:buf == l:current ? l:selected : '')
     endfor
   catch
     let l:message = v:exception
@@ -467,7 +474,7 @@ function! s:SetupBuffer(dir) abort
   nnoremap <buffer> <silent> gcp    :call vimexplorer#CopyPath()<CR>
 endfunction
 
-function! s:Render(bufnr) abort
+function! s:Render(bufnr, ...) abort
   if !has_key(s:state, a:bufnr)
     return
   endif
@@ -482,6 +489,8 @@ function! s:Render(bufnr) abort
   endif
   let l:lines = l:st.show_header ? ['" ' . l:dir, s:hint, ''] : []
   let l:ids = []
+  let l:selected = get(a:000, 0, '')
+  let l:position = []
   for l:entry in s:ReadDir(l:dir, l:show_h)
     let l:id = get(s:path_ids, l:entry.path, '')
     if empty(l:id) || s:entries[l:id].type !=# l:entry.type
@@ -491,7 +500,11 @@ function! s:Render(bufnr) abort
       let s:entries[l:id] = l:entry
     endif
     call add(l:ids, l:id)
-    call add(l:lines, '/' . l:id . ' ' . s:FormatEntry(l:entry, l:detail))
+    let l:line = '/' . l:id . ' ' . s:FormatEntry(l:entry, l:detail)
+    call add(l:lines, l:line)
+    if l:entry.name ==# l:selected
+      let l:position = [len(l:lines), strlen(l:line) - strlen(l:entry.name) - l:entry.is_dir + 1]
+    endif
   endfor
 
   let l:modifiable = getbufvar(a:bufnr, '&modifiable')
@@ -501,6 +514,9 @@ function! s:Render(bufnr) abort
   call setbufvar(a:bufnr, '&modified', 0)
   call setbufvar(a:bufnr, '&modifiable', l:modifiable)
   let l:st.ids = l:ids
+  if !empty(l:position) && a:bufnr == bufnr('%')
+    call cursor(l:position)
+  endif
 endfunction
 
 function! s:ReadDir(dir, show_hidden) abort

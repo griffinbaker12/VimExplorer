@@ -218,6 +218,25 @@ qa!
             endfor
         """, lambda _, output: self.assertEqual(output, ['1', '0', '1', '0'] * 2))
 
+    def test_save_keeps_cursor_on_new_file_after_sorting(self):
+        def verify(path, output):
+            self.assertTrue((path / 'aardvark.txt').is_file())
+            self.assertTrue((path / 'docs' / 'note.txt').is_file())
+            self.assertEqual(output, [
+                "['aardvark.txt', 1, 'a']", "['docs/', 1, 'd']",
+            ])
+        self.exercise({'middle.txt': 'keep', 'zulu.txt': 'keep'}, r"""
+            call vimexplorer#Open($LISTING)
+            normal! Goaardvark.txt
+            execute "normal! \<Esc>"
+            call Save('y')
+            call Report([matchstr(getline('.'), 'aardvark\.txt$'), line('.'), getline('.')[col('.') - 1]])
+            normal! Godocs/note.txt
+            execute "normal! \<Esc>"
+            call Save('y')
+            call Report([matchstr(getline('.'), 'docs/$'), line('.'), getline('.')[col('.') - 1]])
+        """, verify)
+
     def test_ids_are_concealed_on_directory_and_file_rows(self):
         self.exercise({'folder': None, '.hidden': None, 'file': 'contents'}, r"""
             syntax enable

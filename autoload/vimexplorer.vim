@@ -356,32 +356,31 @@ function! vimexplorer#Up() abort
   call vimexplorer#Open(l:parent)
 endfunction
 
-function! vimexplorer#ToggleHidden() abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
+function! s:ToggleView(option) abort
+  let l:current = bufnr('%')
+  if !has_key(s:state, l:current)
     return
   endif
-  let l:st = s:state[l:bufnr]
   if &l:modified
     echo 'VimExplorer: save your edits before changing the view'
     return
   endif
-  let l:st.show_hidden = !l:st.show_hidden
-  call s:Render(l:bufnr)
+
+  let l:selected = s:NameUnderCursor()
+  let g:[a:option] = !g:[a:option]
+  for l:buf in map(keys(s:state), 'str2nr(v:val)')
+    if bufloaded(l:buf) && !getbufvar(l:buf, '&modified')
+      call s:Render(l:buf, l:buf == l:current ? l:selected : '')
+    endif
+  endfor
+endfunction
+
+function! vimexplorer#ToggleHidden() abort
+  call s:ToggleView('vimexplorer_show_hidden')
 endfunction
 
 function! vimexplorer#ToggleDetail() abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
-    return
-  endif
-  let l:st = s:state[l:bufnr]
-  if &l:modified
-    echo 'VimExplorer: save your edits before changing the view'
-    return
-  endif
-  let l:st.detail = !l:st.detail
-  call s:Render(l:bufnr)
+  call s:ToggleView('vimexplorer_detail')
 endfunction
 
 function! vimexplorer#CopyPath() abort
@@ -459,9 +458,6 @@ function! s:SetupBuffer(dir) abort
   endif
   let s:state[l:bufnr].dir           = a:dir
   let s:state[l:bufnr].ids           = []
-  let s:state[l:bufnr].show_hidden   = get(s:state[l:bufnr], 'show_hidden',   g:vimexplorer_show_hidden)
-  let s:state[l:bufnr].detail        = get(s:state[l:bufnr], 'detail',        g:vimexplorer_detail)
-  let s:state[l:bufnr].show_header   = get(s:state[l:bufnr], 'show_header',   g:vimexplorer_show_header)
 
   nnoremap <buffer> <silent> <CR>   :call vimexplorer#Enter()<CR>
   nnoremap <buffer> <silent> gx     :call vimexplorer#OpenExternal()<CR>
@@ -481,13 +477,13 @@ function! s:Render(bufnr, ...) abort
 
   let l:st      = s:state[a:bufnr]
   let l:dir     = l:st.dir
-  let l:detail  = l:st.detail
-  let l:show_h  = l:st.show_hidden
+  let l:detail  = g:vimexplorer_detail
+  let l:show_h  = g:vimexplorer_show_hidden
 
   if !isdirectory(l:dir)
     return
   endif
-  let l:lines = l:st.show_header ? ['" ' . l:dir, s:hint, ''] : []
+  let l:lines = g:vimexplorer_show_header ? ['" ' . l:dir, s:hint, ''] : []
   let l:ids = []
   let l:selected = get(a:000, 0, '')
   let l:position = []
@@ -514,6 +510,8 @@ function! s:Render(bufnr, ...) abort
   call setbufvar(a:bufnr, '&modified', 0)
   call setbufvar(a:bufnr, '&modifiable', l:modifiable)
   let l:st.ids = l:ids
+  let l:st.show_hidden = l:show_h
+  let l:st.detail = l:detail
   if !empty(l:position) && a:bufnr == bufnr('%')
     call cursor(l:position)
   endif
@@ -608,8 +606,8 @@ function! vimexplorer#StatusLine() abort
     return ''
   endif
   let l:st  = s:state[l:bufnr]
-  let l:h   = l:st.show_hidden ? '[H]' : ''
-  let l:d   = l:st.detail      ? '[D]' : ''
+  let l:h   = get(l:st, 'show_hidden', 0) ? '[H]' : ''
+  let l:d   = get(l:st, 'detail', 0) ? '[D]' : ''
   return ' VimExplorer  ' . l:st.dir . '  ' . l:h . l:d
 endfunction
 

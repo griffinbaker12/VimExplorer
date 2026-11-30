@@ -256,6 +256,46 @@ qa!
             endfor
         """, lambda _, output: self.assertEqual(output, ['3', '1', '0', '1', '0', '1', '0'] * 2))
 
+    def test_view_settings_follow_directory_navigation(self):
+        self.exercise({'child/.child-hidden': 'data', 'child/visible': 'data',
+                       '.parent-hidden': 'data', 'parent-visible': 'data',
+                       'sibling/.sibling-hidden': 'data'}, r"""
+            let g:vimexplorer_show_hidden = 0
+            let g:vimexplorer_detail = 0
+            call vimexplorer#Open($LISTING)
+            call vimexplorer#Open($LISTING . '/child')
+            normal gh
+            normal gd
+            call Report(join(getline(1, '$')) =~# '\.child-hidden')
+            normal -
+            call Report(join(getline(1, '$')) =~# '\.parent-hidden')
+            call Report(getline(1) =~# '^/\d\+ [-dl][rwx-]\{9}')
+            call vimexplorer#Open($LISTING . '/sibling')
+            call Report(join(getline(1, '$')) =~# '\.sibling-hidden')
+            normal gh
+            normal gd
+            normal -
+            call Report(join(getline(1, '$')) !~# '\.parent-hidden')
+            call Report(getline(1) !~# '^/\d\+ [-dl][rwx-]\{9}')
+        """, lambda _, output: self.assertEqual(output, ['1'] * 6))
+
+    def test_view_toggle_preserves_pending_edits_in_other_directories(self):
+        def verify(path, output):
+            self.assertEqual(output, ['1', '1', '1'])
+            self.assertTrue((path / 'child' / 'pending').is_file())
+        self.exercise({'child/item': 'data', '.hidden': 'data'}, r"""
+            call vimexplorer#Open($LISTING . '/child')
+            call RenameEntry('item', 'pending')
+            normal -
+            normal gh
+            normal gd
+            call vimexplorer#Open($LISTING . '/child')
+            call Report(&modified)
+            call Report(join(getline(1, '$')) =~# 'pending')
+            call Save('y')
+            call Report(getline(1) =~# '^/\d\+ pending$')
+        """, verify)
+
     def test_directory_navigation_uses_default_bindings(self):
         self.exercise({'folder/file.txt': 'file'}, r"""
             execute 'edit ' . fnameescape($LISTING)

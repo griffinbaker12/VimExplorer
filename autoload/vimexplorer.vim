@@ -261,7 +261,11 @@ function! vimexplorer#Save() abort
     call s:ValidatePlan(l:plan)
     if !empty(l:plan)
       let l:preview = join(map(copy(l:plan), 's:Describe(v:val)'), "\n")
-      if input("VimExplorer changes:\n" . l:preview . "\nApply all changes? [y/N] ") !~? '^y\%[es]$'
+      redraw
+      echo "VimExplorer changes:\n" . l:preview . "\nApply all changes? [y/N]"
+      let l:choice = getcharstr()
+      redraw!
+      if l:choice !=? 'y'
         echomsg 'VimExplorer: canceled; pending edits kept'
         return
       endif

@@ -64,7 +64,7 @@ nnoremap <silent> - :VimExplorer<CR>
 
 ## Editing
 
-A write shows a single preview of pending changes across explorer buffers. Canceling keeps the edits. Destinations that already exist are rejected before applying the plan.
+A write shows a single preview of pending changes across explorer buffers. Press `y` to apply or `n` to cancel and keep the edits. Each key takes effect immediately. Destinations that already exist are rejected before applying the plan.
 
 **Rename** — edit the filename on its existing line, then `:w`. Keep the entry ID with its line when reordering or yanking. The ID is concealed when syntax highlighting is enabled.
 

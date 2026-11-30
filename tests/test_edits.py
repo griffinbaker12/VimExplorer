@@ -34,7 +34,7 @@ function! RenameEntry(old, new) abort
 endfunction
 
 function! Save(keys) abort
-  call feedkeys(a:keys . "\<CR>", 'nt')
+  call feedkeys(a:keys, 'nt')
   write
 endfunction
 
@@ -107,7 +107,7 @@ qa!
             call vimexplorer#Open($LISTING)
             call deletebufline('%', EntryLine('a'))
             call append('$', ['fresh', 'new-dir/', 'new-dir/nested'])
-            call Save('yes')
+            call Save('Y')
         """, verify)
 
     def test_cancel_leaves_all_operations_pending(self):
@@ -121,6 +121,19 @@ qa!
             call RenameEntry('a', 'renamed')
             call append('$', 'fresh')
             call Save('n')
+            call Report(&modified)
+        """, verify)
+
+    def test_enter_and_escape_keep_edits_pending(self):
+        def verify(path, output):
+            self.assertFalse((path / 'fresh').exists())
+            self.assertEqual(output, ['1', '1'])
+        self.exercise({}, r"""
+            call vimexplorer#Open($LISTING)
+            call setline(1, 'fresh')
+            call Save("\<CR>")
+            call Report(&modified)
+            call Save("\<Esc>")
             call Report(&modified)
         """, verify)
 

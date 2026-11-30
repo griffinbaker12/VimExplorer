@@ -65,8 +65,9 @@ warning is shown and the path remains available in the unnamed register.
 ==============================================================================
 4. EDITING                                              *vimexplorer-editing*
 
-A write previews pending edits from all explorer buffers. Cancel keeps the
-edits. Destinations that already exist are rejected before applying the plan.
+A write previews pending edits from all explorer buffers. Press y to apply
+or n to cancel and keep your edits. Each key takes effect immediately.
+Destinations that already exist are rejected before applying the plan.
 
 RENAME~
 Edit the filename portion of an existing line. Save with |:w|. The entry

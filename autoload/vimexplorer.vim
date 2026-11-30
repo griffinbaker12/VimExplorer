@@ -453,8 +453,6 @@ function! s:SetupBuffer(dir) abort
   setlocal nolist
   setlocal nowrap
   setlocal conceallevel=2 concealcursor=nvic
-  setlocal nonumber
-  setlocal norelativenumber
   setlocal nobuflisted
   setlocal statusline=%!vimexplorer#StatusLine()
 

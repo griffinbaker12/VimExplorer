@@ -270,6 +270,19 @@ qa!
             endfor
         """, lambda _, output: self.assertEqual(output, ['3', '1', '0', '1', '0', '1', '0'] * 2))
 
+    def test_explorer_inherits_line_number_options(self):
+        self.exercise({'first': None, 'second': None}, """
+            set number relativenumber
+            call vimexplorer#Open($LISTING)
+            call Report([&l:number, &l:relativenumber])
+            set number norelativenumber
+            call vimexplorer#Open($LISTING . '/first')
+            call Report([&l:number, &l:relativenumber])
+            set nonumber norelativenumber
+            call vimexplorer#Open($LISTING . '/second')
+            call Report([&l:number, &l:relativenumber])
+        """, lambda _, output: self.assertEqual(output, ['[1, 1]', '[1, 0]', '[0, 0]']))
+
     def test_default_listing_shows_filenames_only(self):
         self.exercise({'item': 'data'}, r"""
             let g:vimexplorer_detail = g:test_default_detail

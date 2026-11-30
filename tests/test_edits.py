@@ -45,7 +45,7 @@ endfunction
 
 
 class EditTests(unittest.TestCase):
-    def exercise(self, entries, script, verify):
+    def exercise(self, entries, script, verify, *, quiet=False):
         for editor in EDITORS:
             with self.subTest(editor=editor), tempfile.TemporaryDirectory() as temp:
                 work = Path(temp).resolve()
@@ -80,6 +80,9 @@ qa!
                      '-V1' + str(work / 'log'), '-S', str(source)],
                     cwd=work, env=env, capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                if quiet:
+                    self.assertNotIn('[New DIRECTORY]', result.stdout + result.stderr)
+                    self.assertNotIn('vimexplorer://', result.stdout + result.stderr)
                 observations = (work / 'result')
                 verify(listing, observations.read_text().splitlines() if observations.exists() else [])
 
@@ -331,6 +334,19 @@ qa!
             call Save('y')
             call Report(getline(1) =~# '^/\d\+ pending$')
         """, verify)
+
+    def test_directory_navigation_shows_path_once(self):
+        self.exercise({'child/file': 'data'}, r"""
+            messages clear
+            call vimexplorer#Open($LISTING)
+            call Report(vimexplorer#StatusLine() ==# ' ex  ' . $LISTING)
+            call vimexplorer#Open($LISTING . '/child')
+            call Report(vimexplorer#StatusLine() ==# ' ex  ' . $LISTING . '/child')
+            normal -
+            call Report(vimexplorer#StatusLine() ==# ' ex  ' . $LISTING)
+            let history = execute('messages')
+            call Report(history !~# 'vimexplorer://\|\[New DIRECTORY\]')
+        """, lambda _, output: self.assertEqual(output, ['1'] * 4), quiet=True)
 
     def test_directory_navigation_uses_default_bindings(self):
         self.exercise({'folder/file.txt': 'file'}, r"""

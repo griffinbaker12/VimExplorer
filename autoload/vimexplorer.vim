@@ -26,9 +26,9 @@ function! vimexplorer#Open(path) abort
   let l:bufname = 'vimexplorer://' . l:dir
   let l:existing = bufnr('^' . escape(l:bufname, '\.^$~[*') . '$')
   if l:existing != -1
-    execute 'hide buffer ' . l:existing
+    execute 'silent hide buffer ' . l:existing
   else
-    execute 'hide edit ' . fnameescape(l:bufname)
+    execute 'silent hide edit ' . fnameescape(l:bufname)
   endif
   if !has_key(s:state, bufnr('%'))
     call s:SetupBuffer(l:dir)
@@ -513,8 +513,6 @@ function! s:Render(bufnr, ...) abort
   call setbufvar(a:bufnr, '&modified', 0)
   call setbufvar(a:bufnr, '&modifiable', l:modifiable)
   let l:st.ids = l:ids
-  let l:st.show_hidden = l:show_h
-  let l:st.detail = l:detail
   if !empty(l:position) && a:bufnr == bufnr('%')
     call cursor(l:position)
   endif
@@ -608,10 +606,8 @@ function! vimexplorer#StatusLine() abort
   if !has_key(s:state, l:bufnr)
     return ''
   endif
-  let l:st  = s:state[l:bufnr]
-  let l:h   = get(l:st, 'show_hidden', 0) ? '[H]' : ''
-  let l:d   = get(l:st, 'detail', 0) ? '[D]' : ''
-  return ' VimExplorer  ' . l:st.dir . '  ' . l:h . l:d
+  let l:path = fnamemodify(s:state[l:bufnr].dir, ':~')
+  return ' ex  ' . substitute(l:path, '%', '%%', 'g')
 endfunction
 
 function! vimexplorer#Help() abort

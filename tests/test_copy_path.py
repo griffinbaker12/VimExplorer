@@ -1,13 +1,16 @@
 """Run with: python3 -m unittest discover -s tests -v."""
 import base64
+import errno
 import fcntl
 import os
 from pathlib import Path
 import pty
+import select
 import shutil
 import subprocess
 import tempfile
 import termios
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +20,7 @@ EDITORS = [shutil.which(name) for name in ('vim', 'nvim') if shutil.which(name)]
 class CopyPathTest(unittest.TestCase):
     def copy_path(self, editor, tools=(), tmux=False, terminal=False, fail=False):
         with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
+            tmp = Path(tmp).resolve()
             bindir = tmp / 'bin'
             bindir.mkdir()
             for tool in tools:
@@ -32,10 +35,18 @@ class CopyPathTest(unittest.TestCase):
             name = "a 'quote' café.txt"
             (directory / name).touch()
             expected = str(directory / name)
+            provider = tmp / 'autoload' / 'vimexplorer' / 'clipboard.vim'
+            provider.parent.mkdir(parents=True)
+            provider.write_text(
+                "function! vimexplorer#clipboard#CopyWithEditor(path) abort\n"
+                "  return 0\n"
+                "endfunction\n"
+            )
             script = tmp / 'test.vim'
             script.write_text("set nocompatible\nset rtp^=" + str(ROOT) + "\n"
                               "set encoding=utf-8 shell=/bin/sh\n"
                               "runtime plugin/vimexplorer.vim\n"
+                              "source " + str(provider) + "\n"
                               "let g:vimexplorer_detail = 0\n"
                               "let g:vimexplorer_show_header = 0\n"
                               "call vimexplorer#Open($TEST_DIR)\n"
@@ -61,18 +72,30 @@ class CopyPathTest(unittest.TestCase):
                     '-V1' + str(tmp / 'log'), '-S', str(script)]
             process = subprocess.Popen(args, env=env, stdin=slave, stdout=slave,
                                        stderr=slave, preexec_fn=setup_terminal)
-            process.wait(timeout=10)
             os.close(slave)
-            output = b''
+            output = bytearray()
+            deadline = time.monotonic() + 5
             try:
-                while True:
-                    chunk = os.read(master, 65536)
+                while time.monotonic() < deadline:
+                    ready, _, _ = select.select([master], [], [], 0.1)
+                    if not ready:
+                        if process.poll() is not None:
+                            break
+                        continue
+                    try:
+                        chunk = os.read(master, 65536)
+                    except OSError as error:
+                        if error.errno != errno.EIO:
+                            raise
+                        break
                     if not chunk:
                         break
-                    output += chunk
-            except OSError:
-                pass
+                    output.extend(chunk)
+                process.wait(timeout=max(0, deadline - time.monotonic()))
             finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait()
                 os.close(master)
             self.assertEqual(process.returncode, 0, (tmp / 'log').read_text())
             result = (tmp / 'result').read_text()

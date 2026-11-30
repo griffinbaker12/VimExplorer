@@ -401,15 +401,9 @@ function! vimexplorer#CopyPath() abort
     endif
   endfor
 
-  if has('nvim') ? has('clipboard') : has('clipboard_working')
-    try
-      if setreg('+', l:path) ==# 0 && getreg('+') ==# l:path
-        echo 'Copied: ' . l:path
-        return
-      endif
-    catch
-      " A missing or broken provider must not prevent terminal fallback.
-    endtry
+  if vimexplorer#clipboard#CopyWithEditor(l:path)
+    echo 'Copied: ' . l:path
+    return
   endif
 
   if executable('base64')
@@ -421,7 +415,7 @@ function! vimexplorer#CopyPath() abort
       endif
       try
         " Write directly to the terminal, even when messages are redirected.
-        if writefile([l:sequence], '/dev/tty', 'b') ==# 0
+        if writefile([l:sequence], '/dev/tty', 'bS') ==# 0
           echo 'Sent to terminal clipboard (OSC 52): ' . l:path
           return
         endif

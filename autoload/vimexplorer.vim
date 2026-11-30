@@ -34,6 +34,11 @@ function! vimexplorer#Open(path) abort
     call s:SetupBuffer(l:dir)
     call s:Render(bufnr('%'))
   endif
+  call vimexplorer#UpdateWindowBar()
+endfunction
+
+function! vimexplorer#UpdateWindowBar() abort
+  call vimexplorer#bar#Update(get(get(s:state, bufnr('%'), {}), 'dir', ''))
 endfunction
 
 function! s:Fail(message) abort

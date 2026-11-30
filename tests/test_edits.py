@@ -367,6 +367,34 @@ qa!
             call Report(&buftype ==# '' && getline(1) ==# 'replacement')
         """, lambda _, output: self.assertEqual(output, ['1']))
 
+    def test_window_bar_shows_the_leaf_and_clears_on_file_open(self):
+        self.exercise({'two.words & work/file': 'data'}, r"""
+            function! CurrentBar() abort
+              if exists('+winbar')
+                return substitute(&l:winbar, '^%#StatusLine#', '', '')
+              endif
+              return join(get(menu_info('WinBar'), 'submenus', []))
+            endfunction
+            call vimexplorer#Open($LISTING)
+            call Report(CurrentBar())
+            call vimexplorer#Open($LISTING . '/two.words & work')
+            call Report(CurrentBar())
+            normal -
+            call Report(CurrentBar())
+            vsplit
+            call vimexplorer#Open($LISTING . '/two.words & work')
+            call Report(CurrentBar())
+            wincmd p
+            call Report(CurrentBar())
+            call vimexplorer#Open('/')
+            call Report(CurrentBar())
+            execute 'edit ' . fnameescape($LISTING . '/two.words & work/file')
+            call Report(CurrentBar())
+        """, lambda _, output: self.assertEqual(
+            output, ["'files/'", "'two.words & work/'", "'files/'",
+                     "'two.words & work/'", "'files/'", "'/'", "''"],
+        ))
+
     def test_directory_navigation_uses_default_bindings(self):
         self.exercise({'folder/file.txt': 'file'}, r"""
             execute 'edit ' . fnameescape($LISTING)

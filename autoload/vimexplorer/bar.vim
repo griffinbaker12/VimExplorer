@@ -1,16 +1,26 @@
+let s:winbar = '%!vimexplorer#bar#Render()'
+
+function! vimexplorer#bar#Render() abort
+  let l:window = get(g:, 'statusline_winid', win_getid())
+  return '%#StatusLine#' . substitute(getwinvar(l:window, 'vimexplorer_bar_title', ' '), '%', '%%', 'g')
+endfunction
+
 function! vimexplorer#bar#Update(dir) abort
-  let l:title = empty(a:dir) || a:dir ==# '/' ? a:dir : fnamemodify(a:dir, ':t') . '/'
+  let l:path = a:dir ==# '/' ? '/' : a:dir . '/'
+  let l:title = empty(a:dir) ? '' : fnamemodify(l:path, ':.')
+  let l:label = empty(l:title) ? ' ' : strtrans(l:title)
   if exists('+winbar')
-    if empty(l:title)
+    if empty(a:dir)
       if exists('w:vimexplorer_bar')
         let &l:winbar = w:vimexplorer_bar
-        unlet w:vimexplorer_bar
+        unlet w:vimexplorer_bar w:vimexplorer_bar_title
       endif
     else
       if !exists('w:vimexplorer_bar')
-        let w:vimexplorer_bar = &l:winbar
+        let w:vimexplorer_bar = &l:winbar ==# s:winbar ? '' : &l:winbar
       endif
-      let &l:winbar = '%#StatusLine#' . substitute(strtrans(l:title), '%', '%%', 'g')
+      let w:vimexplorer_bar_title = l:label
+      let &l:winbar = s:winbar
     endif
     return
   endif
@@ -18,7 +28,7 @@ function! vimexplorer#bar#Update(dir) abort
     return
   endif
 
-  let l:menu = empty(l:title) ? '' : 'WinBar.' . escape(substitute(strtrans(l:title), '&', '&&', 'g'), ' .\|"')
+  let l:menu = empty(a:dir) ? '' : 'WinBar.' . escape(substitute(l:label, '&', '&&', 'g'), ' .\|"')
   if exists('w:vimexplorer_bar') && w:vimexplorer_bar !=# l:menu
     execute 'silent! nunmenu ' . w:vimexplorer_bar
     unlet w:vimexplorer_bar

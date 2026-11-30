@@ -135,7 +135,9 @@ All variables can be set in your |vimrc| before the plugin loads.
     |gh| and |gd| change the view across directories and Vim restarts.
     Saved values take precedence over the vimrc defaults. VimExplorer
     uses $XDG_STATE_HOME/vimexplorer or ~/.local/state/vimexplorer.
-    The window bar shows the directory name. The status line shows the path.
+    The window bar shows the directory relative to the working directory.
+    Use <leader>cd to change the working directory to the current listing.
+    The status line shows the full path, with ~ for the home directory.
     Press |?| for help.
 
 *g:vimexplorer_win_height*              (default: 20)

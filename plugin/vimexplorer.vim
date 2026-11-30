@@ -80,6 +80,7 @@ augroup VimExplorer
   autocmd BufWipeout vimexplorer://* call vimexplorer#Forget(str2nr(expand('<abuf>')))
   autocmd BufEnter * call <SID>OpenDirectory()
   autocmd BufEnter,WinEnter * if &filetype ==# 'vimexplorer' || exists('w:vimexplorer_bar') | call vimexplorer#UpdateWindowBar() | endif
+  autocmd DirChanged * call vimexplorer#UpdateWindowBars()
 augroup END
 
 " Vim creates buffers for command-line arguments before loading plugins.

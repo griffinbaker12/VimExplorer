@@ -41,6 +41,21 @@ function! vimexplorer#UpdateWindowBar() abort
   call vimexplorer#bar#Update(get(get(s:state, bufnr('%'), {}), 'dir', ''))
 endfunction
 
+function! vimexplorer#UpdateWindowBars() abort
+  for l:window in getwininfo()
+    if l:window.tabnr == tabpagenr() && getbufvar(l:window.bufnr, '&filetype') ==# 'vimexplorer'
+      call win_execute(l:window.winid, 'call vimexplorer#UpdateWindowBar()')
+    endif
+  endfor
+endfunction
+
+function! vimexplorer#ChangeDirectory() abort
+  let l:dir = get(get(s:state, bufnr('%'), {}), 'dir', '')
+  if !empty(l:dir)
+    execute 'silent cd ' . fnameescape(l:dir)
+  endif
+endfunction
+
 function! s:Fail(message) abort
   throw 'VimExplorer: ' . a:message
 endfunction
@@ -476,6 +491,7 @@ function! s:SetupBuffer(dir) abort
   nnoremap <buffer> <silent> R      :call vimexplorer#Refresh()<CR>
   nnoremap <buffer> <silent> ?      :call vimexplorer#Help()<CR>
   nnoremap <buffer> <silent> gcp    :call vimexplorer#CopyPath()<CR>
+  nnoremap <buffer> <silent> <leader>cd :call vimexplorer#ChangeDirectory()<CR>
 endfunction
 
 function! s:Render(bufnr, ...) abort
@@ -627,6 +643,7 @@ function! vimexplorer#Help() abort
   echo 'gd      Toggle detail mode (size + perms)'
   echo 'R       Refresh listing'
   echo 'gcp     Copy absolute path to clipboard'
+  echo '<leader>cd  Change the working directory to this folder'
   echo ':w      Apply pending renames / deletions / creations / moves / copies'
   echo '?       Show this help'
   echo ''

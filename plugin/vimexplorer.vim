@@ -17,11 +17,11 @@ if !exists('g:vimexplorer_win_height')
 endif
 
 if !exists('g:vimexplorer_detail')
-  let g:vimexplorer_detail = 1
+  let g:vimexplorer_detail = 0
 endif
 
 if !exists('g:vimexplorer_show_header')
-  let g:vimexplorer_show_header = 1
+  let g:vimexplorer_show_header = 0
 endif
 
 " Commands

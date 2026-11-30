@@ -45,7 +45,7 @@ class OpenExternalTest(unittest.TestCase):
                 'nnoremap gx :let g:wrong_handler = 1<CR>\n'
                 f'let g:vimexplorer_detail = {detail}\n'
                 'call vimexplorer#Open($TEST_DIR)\n'
-                'call cursor(4, 1)\n'
+                'call cursor(1, 1)\n'
                 'normal gx\n'
                 'qa!\n')
             capture = tmp / 'capture'

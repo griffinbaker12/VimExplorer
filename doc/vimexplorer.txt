@@ -123,17 +123,16 @@ All variables can be set in your |vimrc| before the plugin loads.
     Show hidden files (dotfiles) by default. >
         let g:vimexplorer_show_hidden = 1
 
-*g:vimexplorer_detail*                  (default: 1)
+*g:vimexplorer_detail*                  (default: 0)
     Show file permissions and size prefix by default. >
-        let g:vimexplorer_detail = 0
+        let g:vimexplorer_detail = 1
 
-*g:vimexplorer_show_header*             (default: 1)
-    Show the header lines (current path and key binding hint) at the top
-    of the explorer buffer. Disable to get a clean listing: >
-        let g:vimexplorer_show_header = 0
+*g:vimexplorer_show_header*             (default: 0)
+    Show an optional path and keybinding header in the explorer buffer: >
+        let g:vimexplorer_show_header = 1
 
-    Hidden files and detail mode can be toggled on the fly with |gh| and
-    |gd| respectively.
+    |gh| and |gd| change the view across directories for the Vim session.
+    The current directory is shown in the status line. Press |?| for help.
 
 *g:vimexplorer_win_height*              (default: 20)
     Reserved for future split-window mode. Not yet used.

@@ -97,9 +97,12 @@ in Vim's unnamed register.
 
 ```vim
 let g:vimexplorer_show_hidden = 0   " show dotfiles by default (default: 0)
-let g:vimexplorer_detail      = 1   " show perms + size prefix (default: 1)
-let g:vimexplorer_show_header = 1   " show path/hint header lines (default: 1)
+let g:vimexplorer_detail      = 0   " show filenames without a permissions and size prefix
+let g:vimexplorer_show_header = 0   " set to 1 to show the optional header
 ```
+
+The `gh` and `gd` settings carry across directories for the Vim session.
+Press `?` for keybinding help.
 
 ## Detail Mode
 

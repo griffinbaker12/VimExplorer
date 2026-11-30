@@ -14,7 +14,8 @@ SCRIPT = r"""
 set nocompatible encoding=utf-8 shell=/bin/sh
 execute 'set runtimepath^=' . fnameescape($PLUGIN)
 runtime plugin/vimexplorer.vim
-let g:vimexplorer_show_header = 0
+let g:test_default_detail = g:vimexplorer_detail
+let g:vimexplorer_detail = 1
 
 function! EntryLine(name) abort
   let pattern = '  ' . a:name
@@ -255,6 +256,15 @@ qa!
               bwipeout!
             endfor
         """, lambda _, output: self.assertEqual(output, ['3', '1', '0', '1', '0', '1', '0'] * 2))
+
+    def test_default_listing_shows_filenames_only(self):
+        self.exercise({'item': 'data'}, r"""
+            let g:vimexplorer_detail = g:test_default_detail
+            call vimexplorer#Open($LISTING)
+            call Report(line('$'))
+            call Report(getline(1) =~# '^/\d\+ item$')
+            call Report(stridx(vimexplorer#StatusLine(), $LISTING) >= 0)
+        """, lambda _, output: self.assertEqual(output, ['1', '1', '1']))
 
     def test_view_settings_follow_directory_navigation(self):
         self.exercise({'child/.child-hidden': 'data', 'child/visible': 'data',

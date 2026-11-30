@@ -19,7 +19,7 @@ syntax match VimExplorerPerms   /^\/\d\+ \zs[dlrwxsStT\-]\{10\}/
 syntax match VimExplorerSize    /\s\+\zs[0-9]\+[BKMG?]\ze\s/
 
 " Dotfiles (hidden files — name starts with a dot, possibly after the prefix)
-syntax match VimExplorerDotfile /\s\?\.\S\+/
+syntax match VimExplorerDotfile /\%(^\/\d\+ \%([-dl][rwxstST-]\{9}  .\{6}  \)\?\)\@<=\..*$/
 
 " Highlight groups linked to standard Vim groups so they work with any
 " colorscheme. Users can override these in their vimrc after the plugin loads.

@@ -201,6 +201,23 @@ qa!
             call Report(getbufvar(file, '&modified'))
         """, verify)
 
+    def test_extensions_are_not_highlighted_as_dotfiles(self):
+        self.exercise({'tools.d': None, '.config': None, 'app.py': 'data',
+                       '.gitignore': 'data'}, r"""
+            syntax enable
+            let g:vimexplorer_show_hidden = 1
+            for detail in [0, 1]
+              let g:vimexplorer_detail = detail
+              call vimexplorer#Open($LISTING)
+              for n in range(1, line('$'))
+                let dot = match(getline(n), '\.') + 1
+                let groups = map(synstack(n, dot), 'synIDattr(v:val, "name")')
+                call Report(index(groups, 'VimExplorerDotfile') >= 0)
+              endfor
+              bwipeout!
+            endfor
+        """, lambda _, output: self.assertEqual(output, ['1', '0', '1', '0'] * 2))
+
     def test_ids_are_concealed_on_directory_and_file_rows(self):
         self.exercise({'folder': None, '.hidden': None, 'file': 'contents'}, r"""
             syntax enable

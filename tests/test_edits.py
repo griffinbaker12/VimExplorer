@@ -1,0 +1,232 @@
+"""Filesystem regression tests. Run with python3 -m unittest discover -s tests."""
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+import tempfile
+import textwrap
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+EDITORS = [editor for name in ('vim', 'nvim') if (editor := shutil.which(name))]
+SCRIPT = r"""
+set nocompatible encoding=utf-8 shell=/bin/sh
+execute 'set runtimepath^=' . fnameescape($PLUGIN)
+runtime plugin/vimexplorer.vim
+let g:vimexplorer_show_header = 0
+
+function! EntryLine(name) abort
+  let pattern = '  ' . a:name
+  for n in range(1, line('$'))
+    if strpart(getline(n), strlen(getline(n)) - strlen(pattern)) ==# pattern
+      return n
+    endif
+  endfor
+  throw 'entry missing: ' . a:name . ' in ' . string(getline(1, '$'))
+endfunction
+
+function! RenameEntry(old, new) abort
+  let n = EntryLine(a:old)
+  let original = getline(n)
+  call setline(n, strpart(original, 0, strlen(original) - strlen(a:old)) . a:new)
+endfunction
+
+function! Save(keys) abort
+  call feedkeys(a:keys . "\<CR>", 'nt')
+  write
+endfunction
+
+function! Report(value) abort
+  call writefile([string(a:value)], $RESULT, 'a')
+endfunction
+"""
+
+
+class EditTests(unittest.TestCase):
+    def exercise(self, entries, script, verify):
+        for editor in EDITORS:
+            with self.subTest(editor=editor), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp).resolve()
+                listing = work / 'files'
+                listing.mkdir()
+                for name, contents in entries.items():
+                    file = listing / name
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    if contents is None:
+                        file.mkdir()
+                    elif isinstance(contents, tuple):
+                        if contents[0] == 'link':
+                            file.symlink_to(contents[1])
+                        else:
+                            file.write_bytes(contents[1])
+                            file.chmod(contents[0])
+                    else:
+                        file.write_text(contents)
+                source = work / 'test.vim'
+                source.write_text(SCRIPT + '\ntry\n' + textwrap.dedent(script) + r"""
+catch
+  call Report(v:exception . ' at ' . v:throwpoint)
+  cquit
+endtry
+qa!
+""")
+                env = dict(os.environ, PLUGIN=str(ROOT), LISTING=str(listing),
+                           RESULT=str(work / 'result'), XDG_CACHE_HOME=str(work / 'cache'),
+                           XDG_STATE_HOME=str(work / 'state'), XDG_DATA_HOME=str(work / 'data'))
+                result = subprocess.run(
+                    [editor, '-Nu', 'NONE', '-i', 'NONE', '-n', '-es',
+                     '-V1' + str(work / 'log'), '-S', str(source)],
+                    cwd=work, env=env, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                observations = (work / 'result')
+                verify(listing, observations.read_text().splitlines() if observations.exists() else [])
+
+    def test_reordering_keeps_file_identity(self):
+        def verify(path, _):
+            self.assertEqual((path / 'new-from-a').read_text(), 'A')
+            self.assertEqual((path / 'new-from-b').read_text(), 'B')
+            self.assertFalse((path / 'a').exists())
+            self.assertFalse((path / 'b').exists())
+        self.exercise({'a': 'A', 'b': 'B'}, """
+            call vimexplorer#Open($LISTING)
+            call RenameEntry('a', 'new-from-a')
+            call RenameEntry('b', 'new-from-b')
+            1move 2
+            call Save('y')
+        """, verify)
+
+    def test_delete_and_create_are_distinct(self):
+        def verify(path, _):
+            self.assertFalse((path / 'a').exists())
+            self.assertEqual((path / 'fresh').read_bytes(), b'')
+            self.assertTrue((path / 'new-dir').is_dir())
+            self.assertEqual((path / 'new-dir' / 'nested').read_bytes(), b'')
+        self.exercise({'a': 'old payload'}, """
+            call vimexplorer#Open($LISTING)
+            call deletebufline('%', EntryLine('a'))
+            call append('$', ['fresh', 'new-dir/', 'new-dir/nested'])
+            call Save('yes')
+        """, verify)
+
+    def test_cancel_leaves_all_operations_pending(self):
+        def verify(path, output):
+            self.assertEqual((path / 'a').read_text(), 'payload')
+            self.assertFalse((path / 'renamed').exists())
+            self.assertFalse((path / 'fresh').exists())
+            self.assertEqual(output, ['1'])
+        self.exercise({'a': 'payload'}, """
+            call vimexplorer#Open($LISTING)
+            call RenameEntry('a', 'renamed')
+            call append('$', 'fresh')
+            call Save('n')
+            call Report(&modified)
+        """, verify)
+
+    def test_conflicts_fail_before_any_operation(self):
+        def verify(path, output):
+            self.assertEqual((path / 'a').read_text(), 'payload')
+            self.assertFalse((path / 'renamed').exists())
+            self.assertEqual((path / 'fresh').read_text(), 'external payload')
+            self.assertIn('destination already exists', output[0])
+            self.assertEqual(output[1], '1')
+        self.exercise({'a': 'payload'}, """
+            call vimexplorer#Open($LISTING)
+            call RenameEntry('a', 'renamed')
+            call append('$', 'fresh')
+            call writefile(['external payload'], $LISTING . '/fresh', 'b')
+            try
+              write
+            catch
+              call Report(v:exception)
+            endtry
+            call Report(&modified)
+        """, verify)
+
+    def test_reopen_preserves_unsaved_edits(self):
+        def verify(path, output):
+            self.assertTrue((path / 'a').exists())
+            self.assertFalse((path / 'renamed').exists())
+            self.assertEqual(output, ['1', '1'])
+        self.exercise({'a': 'payload'}, """
+            call vimexplorer#Open($LISTING)
+            call RenameEntry('a', 'renamed')
+            enew
+            call vimexplorer#Open($LISTING)
+            call Report(&modified)
+            call Report(getline(EntryLine('renamed')) =~# 'renamed$')
+        """, verify)
+
+    def test_delete_dangling_symlink(self):
+        def verify(path, _):
+            self.assertFalse((path / 'broken').is_symlink())
+        self.exercise({'broken': ('link', 'missing')}, """
+            call vimexplorer#Open($LISTING)
+            call deletebufline('%', EntryLine('broken'))
+            call Save('y')
+        """, verify)
+
+    def test_copy_preserves_bytes_mode_and_symlink(self):
+        data = b'\0payload\xff\n'
+        def verify(path, _):
+            original = path / 'src' / 'run'
+            copied = path / 'dest' / 'run'
+            self.assertEqual(original.read_bytes(), data)
+            self.assertEqual(copied.read_bytes(), data)
+            self.assertEqual(stat.S_IMODE(copied.stat().st_mode), 0o755)
+            self.assertEqual(os.readlink(path / 'dest' / 'link'), 'run')
+        self.exercise({'src/run': (0o755, data), 'src/link': ('link', 'run'), 'dest': None}, """
+            call vimexplorer#Open($LISTING . '/src')
+            normal! gg2yy
+            call vimexplorer#Open($LISTING . '/dest')
+            normal! p
+            call Save('y')
+        """, verify)
+
+    def test_cross_directory_move_updates_loaded_buffer(self):
+        def verify(path, output):
+            self.assertFalse((path / 'src' / 'name').exists())
+            self.assertEqual((path / 'dest' / 'name').read_text(), 'original')
+            self.assertEqual(output, ["'dest/name'", '1'])
+        self.exercise({'src/name': 'original', 'dest': None}, """
+            execute 'edit ' . fnameescape($LISTING . '/src/name')
+            let file = bufnr('%')
+            call setline(1, 'unsaved buffer text')
+            call vimexplorer#Open($LISTING . '/src')
+            normal! dd
+            call vimexplorer#Open($LISTING . '/dest')
+            normal! p
+            call Save('y')
+            call Report(strpart(fnamemodify(bufname(file), ':p'), strlen($LISTING) + 1))
+            call Report(getbufvar(file, '&modified'))
+        """, verify)
+
+    def test_ids_are_concealed_on_directory_and_file_rows(self):
+        self.exercise({'folder': None, '.hidden': None, 'file': 'contents'}, r"""
+            syntax enable
+            let g:vimexplorer_show_hidden = 1
+            for detail in [0, 1]
+              let g:vimexplorer_detail = detail
+              call vimexplorer#Open($LISTING)
+              let rows = getline(1, '$')
+              call Report(len(rows))
+              for n in range(1, len(rows))
+                let id_length = strlen(matchstr(rows[n - 1], '^/\d\+ '))
+                let columns = range(1, id_length)
+                call Report(id_length > 0 && empty(filter(columns, '!synconcealed(n, v:val)[0]')))
+                call Report(synconcealed(n, strlen(rows[n - 1]))[0])
+              endfor
+              bwipeout!
+            endfor
+        """, lambda _, output: self.assertEqual(output, ['3', '1', '0', '1', '0', '1', '0'] * 2))
+
+    def test_directory_navigation_uses_default_bindings(self):
+        self.exercise({'folder/file.txt': 'file'}, r"""
+            execute 'edit ' . fnameescape($LISTING)
+            call Report(&filetype)
+            call cursor(EntryLine('folder/'), 1)
+            execute "normal \<CR>"
+            call Report(EntryLine('file.txt'))
+            normal -
+            call Report(EntryLine('folder/'))
+        """, lambda _, output: self.assertEqual(output, ["'vimexplorer'", '1', '1']))

@@ -6,12 +6,15 @@ endif
 " Header comment lines
 syntax match VimExplorerHeader  /^".*$/
 
+" Entry IDs preserve file identity when rows are renamed, reordered or pasted.
+syntax match VimExplorerId /^\/\d\+ / conceal
+
 " Directory entries (lines ending with /)
 " \S.*\/ matches from first non-space to trailing slash, handles spaces in names
-syntax match VimExplorerDir     /\S.*\/$/
+syntax match VimExplorerDir     /\S.*\/$/ contains=VimExplorerId,VimExplorerPerms,VimExplorerSize,VimExplorerDotfile
 
 " Detail mode: permissions string at the start of the line
-syntax match VimExplorerPerms   /^[dlrwxs\-]\{10\}/
+syntax match VimExplorerPerms   /^\/\d\+ \zs[dlrwxsStT\-]\{10\}/
 " Detail mode: file size field (digits followed by B/K/M/G or ?)
 syntax match VimExplorerSize    /\s\+\zs[0-9]\+[BKMG?]\ze\s/
 

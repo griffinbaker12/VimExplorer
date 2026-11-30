@@ -35,5 +35,6 @@ augroup VimExplorer
   autocmd!
   autocmd BufWriteCmd vimexplorer://* call vimexplorer#Save()
   autocmd BufEnter    vimexplorer://* call vimexplorer#Refresh()
-  autocmd BufEnter * if isdirectory(expand('<afile>')) && expand('<afile>') !~# '^vimexplorer://' | call vimexplorer#Open(expand('<afile>')) | endif
+  autocmd BufWipeout vimexplorer://* call vimexplorer#Forget(str2nr(expand('<abuf>')))
+  autocmd BufEnter * if isdirectory(bufname('%')) | call vimexplorer#Open(bufname('%')) | endif
 augroup END

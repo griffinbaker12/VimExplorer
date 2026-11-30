@@ -1,256 +1,294 @@
 " autoload/vimexplorer.vim
 
+" Every rendered entry carries an ID that travels with ordinary Vim yanks,
+" deletes and puts. A new line without an ID represents a new object.
 let s:state = {}
-let s:cut_paths = {}   " distinguish move from copy on paste
-let s:yank_paths = {}  " only explicitly yanked paths eligible for copy
-let s:pending_pastes = {} " {bufnr: [{pasted_name, src_path}]} — survives rename before :w
+let s:entries = {}
+let s:path_ids = {}
+let s:next_id = 1
+let s:hint = '" [<CR>] open  [-] up  [gh] hidden  [gd] detail  [?] help'
 
 function! vimexplorer#Open(path) abort
   if a:path ==# ''
-    let l:dir = expand('%:p:h')
-    if l:dir ==# '' || !isdirectory(l:dir)
+    let l:dir = get(get(s:state, bufnr('%'), {}), 'dir', expand('%:p:h'))
+    if !isdirectory(l:dir)
       let l:dir = getcwd()
     endif
   else
-    let l:dir = fnamemodify(a:path, ':p')
-    " Strip trailing slash (except root)
-    if l:dir[-1:] ==# '/' && l:dir !=# '/'
-      let l:dir = l:dir[:-2]
-    endif
+    let l:dir = a:path
   endif
-
   if !isdirectory(l:dir)
-    echohl ErrorMsg | echo 'VimExplorer: not a directory: ' . l:dir | echohl None
+    echoerr 'VimExplorer: not a directory: ' . l:dir
     return
   endif
-
+  let l:dir = substitute(resolve(fnamemodify(l:dir, ':p')), '/\+$', '', '')
+  let l:dir = empty(l:dir) ? '/' : l:dir
   let l:bufname = 'vimexplorer://' . l:dir
-  let l:existing = bufnr(l:bufname)
-
+  let l:existing = bufnr('^' . escape(l:bufname, '\.^$~[*') . '$')
   if l:existing != -1
-    execute 'buffer ' . l:existing
+    execute 'hide buffer ' . l:existing
   else
-    execute 'edit ' . escape(l:bufname, ' \%#')
+    execute 'hide edit ' . fnameescape(l:bufname)
   endif
+  if !has_key(s:state, bufnr('%'))
+    call s:SetupBuffer(l:dir)
+    call s:Render(bufnr('%'))
+  endif
+endfunction
 
-  call s:SetupBuffer(l:dir)
-  call s:Render(bufnr('%'))
+function! s:Fail(message) abort
+  throw 'VimExplorer: ' . a:message
+endfunction
+
+function! s:Join(dir, name) abort
+  return a:dir . (a:dir ==# '/' ? '' : '/') . a:name
+endfunction
+
+function! s:ParseRow(line, dir) abort
+  if empty(a:line) || a:line ==# '" ' . a:dir || a:line ==# s:hint
+    return {}
+  endif
+  let l:marker = matchstr(a:line, '^/\d\+ ')
+  if empty(l:marker)
+    let l:name = a:line
+  else
+    let l:name = substitute(strpart(a:line, strlen(l:marker)), '^[-dl][rwxstST-]\{9}  .\{6}  ', '', '')
+  endif
+  let l:directory = l:name =~# '/$'
+  let l:name = substitute(l:name, '/$', '', '')
+  return {'id': strpart(l:marker, 1, max([0, strlen(l:marker) - 2])),
+        \ 'name': l:name, 'directory': l:directory}
+endfunction
+
+function! s:BuildPlan(buffers) abort
+  let l:destinations = {}
+  let l:removed = {}
+  let l:occupied = {}
+  let l:creates = []
+  for l:buf in a:buffers
+    let l:st = s:state[l:buf]
+    let l:kept = {}
+    let l:line_number = 0
+    for l:line in getbufline(l:buf, 1, '$')
+      let l:line_number += 1
+      let l:row = s:ParseRow(l:line, l:st.dir)
+      if empty(l:row)
+        continue
+      endif
+      if empty(l:row.name) || l:row.name =~# '^/\|[\r\n]\|\%(^\|/\)\.\.\?\%(/\|$\)\|//$\|//'
+        call s:Fail('invalid entry in ' . l:st.dir . ' on line ' . l:line_number)
+      endif
+      let l:target = s:Join(l:st.dir, l:row.name)
+      if has_key(l:occupied, l:target)
+        call s:Fail('duplicate destination: ' . l:target)
+      endif
+      let l:occupied[l:target] = 1
+      if empty(l:row.id)
+        call add(l:creates, {'kind': l:row.directory ? 'mkdir' : 'create', 'dst': l:target})
+      elseif !has_key(s:entries, l:row.id)
+        call s:Fail('unknown entry ID on line ' . l:line_number . ' in ' . l:st.dir)
+      elseif s:entries[l:row.id].path ==# l:target
+        let l:kept[l:row.id] = 1
+      else
+        if !has_key(l:destinations, l:row.id)
+          let l:destinations[l:row.id] = []
+        endif
+        call add(l:destinations[l:row.id], l:target)
+      endif
+    endfor
+    for l:id in l:st.ids
+      if !has_key(l:kept, l:id)
+        let l:removed[l:id] = 1
+      endif
+    endfor
+  endfor
+
+  let l:copies = []
+  let l:moves = []
+  let l:deletes = []
+  for l:id in sort(keys(l:destinations))
+    let l:entry = s:entries[l:id]
+    let l:targets = l:destinations[l:id]
+    if has_key(l:removed, l:id)
+      let l:dst = remove(l:targets, -1)
+      call add(l:moves, {'kind': 'move', 'src': l:entry.path, 'dst': l:dst, 'type': l:entry.type})
+      call remove(l:removed, l:id)
+    endif
+    for l:dst in l:targets
+      call add(l:copies, {'kind': 'copy', 'src': l:entry.path, 'dst': l:dst, 'type': l:entry.type})
+    endfor
+  endfor
+  for l:id in sort(keys(l:removed))
+    let l:entry = s:entries[l:id]
+    call add(l:deletes, {'kind': 'delete', 'src': l:entry.path, 'type': l:entry.type})
+  endfor
+  " Copy while the original still exists. An explicit directory creation
+  " precedes implicit parents made by file creation and copy/move.
+  let l:directories = filter(copy(l:creates), 'v:val.kind ==# "mkdir"')
+  call sort(l:directories, {a, b -> strlen(a.dst) - strlen(b.dst)})
+  return l:directories + l:copies + l:moves + filter(l:creates, 'v:val.kind ==# "create"') + l:deletes
+endfunction
+
+function! s:CheckOperation(op) abort
+  if has_key(a:op, 'src') && getftype(a:op.src) !=# a:op.type
+    call s:Fail('source changed on disk: ' . a:op.src)
+  endif
+  if !has_key(a:op, 'dst')
+    return
+  endif
+  if getftype(a:op.dst) !=# ''
+    call s:Fail('destination already exists: ' . a:op.dst)
+  endif
+  let l:parent = fnamemodify(a:op.dst, ':h')
+  while getftype(l:parent) ==# ''
+    let l:parent = fnamemodify(l:parent, ':h')
+  endwhile
+  if getftype(l:parent) !=# 'dir' || resolve(l:parent) !=# l:parent
+    call s:Fail('destination parent is not a real directory: ' . l:parent)
+  endif
+endfunction
+
+function! s:ValidatePlan(plan) abort
+  let l:targets = {}
+  for l:op in a:plan
+    call s:CheckOperation(l:op)
+    if has_key(l:op, 'dst')
+      let l:targets[l:op.dst] = l:op.kind ==# 'mkdir' || get(l:op, 'type', '') ==# 'dir'
+    endif
+  endfor
+  for l:op in a:plan
+    if has_key(l:op, 'dst')
+      let l:parent = fnamemodify(l:op.dst, ':h')
+      while l:parent !=# '/'
+        if has_key(l:targets, l:parent) && !l:targets[l:parent]
+          call s:Fail('destination parent is also planned as a file: ' . l:parent)
+        endif
+        let l:parent = fnamemodify(l:parent, ':h')
+      endwhile
+    endif
+    if get(l:op, 'type', '') ==# 'dir'
+      for l:other in a:plan
+        if stridx(get(l:other, 'dst', ''), l:op.src . '/') == 0
+              \ || stridx(get(l:other, 'src', ''), l:op.src . '/') == 0
+          call s:Fail('overlapping operations inside directory: ' . l:op.src)
+        endif
+      endfor
+    endif
+  endfor
+endfunction
+
+function! s:Run(command, args) abort
+  let l:output = system(a:command . ' ' . join(map(copy(a:args), 'shellescape(v:val)'), ' '))
+  if v:shell_error
+    call s:Fail(empty(l:output) ? a:command . ' failed: ' . join(a:args, ' ') : trim(l:output))
+  endif
+endfunction
+
+function! s:Apply(op) abort
+  call s:CheckOperation(a:op)
+  if a:op.kind ==# 'delete'
+    if delete(a:op.src, a:op.type ==# 'dir' ? 'rf' : '') != 0
+      call s:Fail('could not delete: ' . a:op.src)
+    endif
+    return
+  endif
+  let l:parent = fnamemodify(a:op.dst, ':h')
+  if !isdirectory(l:parent) && mkdir(l:parent, 'p') == 0
+    call s:Fail('could not create parent: ' . l:parent)
+  endif
+  if a:op.kind ==# 'mkdir'
+    if mkdir(a:op.dst) == 0
+      call s:Fail('could not create directory: ' . a:op.dst)
+    endif
+  elseif a:op.kind ==# 'create'
+    " Noclobber protects files created after the directory was read.
+    call s:Run('/bin/sh -c', ['set -C; : > "$1"', 'vimexplorer', a:op.dst])
+  elseif a:op.kind ==# 'copy'
+    call s:Run('cp -pPRn', [a:op.src, a:op.dst])
+    if getftype(a:op.dst) !=# a:op.type
+      call s:Fail('could not copy: ' . a:op.src . ' -> ' . a:op.dst)
+    endif
+  else
+    call s:Run('mv -n', [a:op.src, a:op.dst])
+    if getftype(a:op.src) !=# '' || getftype(a:op.dst) !=# a:op.type
+      call s:Fail('could not move: ' . a:op.src . ' -> ' . a:op.dst)
+    endif
+  endif
+endfunction
+
+function! s:RenameFileBuffers(op) abort
+  let l:original = bufnr('%')
+  let l:view = winsaveview()
+  try
+    for l:info in getbufinfo({'bufloaded': 1})
+      if empty(l:info.name) || getbufvar(l:info.bufnr, '&buftype') !=# ''
+        continue
+      endif
+      if l:info.name ==# a:op.src
+            \ || (a:op.type ==# 'dir' && stridx(l:info.name, a:op.src . '/') == 0)
+        let l:new = a:op.dst . strpart(l:info.name, strlen(a:op.src))
+        execute 'noautocmd keepalt keepjumps hide buffer ' . l:info.bufnr
+        execute 'noautocmd keepalt file ' . fnameescape(l:new)
+      endif
+    endfor
+  finally
+    if bufnr('%') != l:original
+      execute 'noautocmd keepalt keepjumps hide buffer ' . l:original
+      call winrestview(l:view)
+    endif
+  endtry
+endfunction
+
+function! s:Describe(op) abort
+  if has_key(a:op, 'src') && has_key(a:op, 'dst')
+    return a:op.kind . ' ' . a:op.src . ' -> ' . a:op.dst
+  endif
+  return a:op.kind . ' ' . get(a:op, 'dst', get(a:op, 'src', ''))
 endfunction
 
 function! vimexplorer#Save() abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
-    echoerr 'VimExplorer: no state for buffer ' . l:bufnr
-    return
-  endif
-
-  let l:st = s:state[l:bufnr]
-  let l:dir = l:st.dir
-
-  let l:new_names = s:ParseLines(getline(1, '$'))
-  let l:old_names = l:st.names
-  let l:new_names_bare = map(copy(l:new_names), 'substitute(v:val, "/$", "", "")')
-
-  let l:old_only = []
-  for l:name in l:old_names
-    if index(l:new_names_bare, l:name) ==# -1
-      call add(l:old_only, l:name)
-    endif
-  endfor
-
-  let l:new_only = []
-  for l:name in l:new_names
-    let l:bare = substitute(l:name, '/$', '', '')
-    if l:bare !=# '' && index(l:old_names, l:bare) ==# -1
-      call add(l:new_only, l:name)
-    endif
-  endfor
-
-  let l:to_rename = []
-  let l:new_files = []
-  let l:ri = 0
-  for l:i in range(len(l:new_only))
-    if l:ri < len(l:old_only)
-      call add(l:to_rename, [l:old_only[l:ri], l:new_only[l:i]])
-      let l:ri += 1
-    else
-      call add(l:new_files, l:new_only[l:i])
-    endif
-  endfor
-
-  " old_only entries not consumed by rename are true deletions
-  let l:to_delete = l:old_only[l:ri :]
-
-  if !empty(l:to_delete)
-    let l:ans = input('VimExplorer: delete ' . len(l:to_delete) . ' item(s)? [y/N] ')
-    if l:ans !~? '^y'
-      echo "\nAborted."
-      call s:Render(l:bufnr)
-      return
-    endif
-    echo ''
-  endif
-
-  if !empty(l:to_rename)
-    let l:ans = input('VimExplorer: rename ' . len(l:to_rename) . ' item(s)? [y/N] ')
-    if l:ans !~? '^y'
-      echo "\nAborted."
-      call s:Render(l:bufnr)
-      return
-    endif
-    echo ''
-  endif
-
-  for [l:old, l:new] in l:to_rename
-    let l:new_bare = substitute(l:new, '/$', '', '')
-    if l:new_bare =~# '/'
-      echohl ErrorMsg
-      echo 'VimExplorer: rename across directories not supported: ' . l:new
-      echohl None
-      continue
-    endif
-    let l:src = l:dir . '/' . l:old
-    let l:dst = l:dir . '/' . l:new_bare
-    if filereadable(l:dst) || isdirectory(l:dst)
-      echohl ErrorMsg
-      echo 'VimExplorer: target already exists: ' . l:dst
-      echohl None
-      continue
-    endif
-    if rename(l:src, l:dst) !=# 0
-      echohl ErrorMsg
-      echo 'VimExplorer: rename failed: ' . l:src . ' -> ' . l:dst
-      echohl None
-    else
-      echo 'Renamed: ' . l:old . ' → ' . l:new
-    endif
-  endfor
-
-  for l:name in l:to_delete
-    let l:target = l:dir . '/' . l:name
-    if isdirectory(l:target)
-      let l:out = system('rm -rf ' . shellescape(l:target))
-      if v:shell_error !=# 0
-        echohl ErrorMsg | echo 'VimExplorer: failed to remove dir: ' . l:target | echohl None
-      else
-        echo 'Deleted dir: ' . l:name
+  let l:buffers = filter(map(keys(s:state), 'str2nr(v:val)'), 'bufloaded(v:val) && getbufvar(v:val, "&modified")')
+  let l:applied = 0
+  try
+    let l:plan = s:BuildPlan(l:buffers)
+    call s:ValidatePlan(l:plan)
+    if !empty(l:plan)
+      let l:preview = join(map(copy(l:plan), 's:Describe(v:val)'), "\n")
+      if input("VimExplorer changes:\n" . l:preview . "\nApply all changes? [y/N] ") !~? '^y\%[es]$'
+        echomsg 'VimExplorer: canceled; pending edits kept'
+        return
       endif
-    else
-      if !filereadable(l:target)
-        " Already gone (e.g. moved away by another buffer's save)
-      elseif delete(l:target) !=# 0
-        echohl ErrorMsg | echo 'VimExplorer: failed to delete: ' . l:target | echohl None
-      else
-        echo 'Deleted: ' . l:name
-      endif
+      call s:ValidatePlan(l:plan)
+      for l:op in l:plan
+        call s:Apply(l:op)
+        let l:applied += 1
+        if l:op.kind ==# 'move'
+          call s:RenameFileBuffers(l:op)
+        endif
+      endfor
     endif
-  endfor
-
-  if !empty(l:new_files)
-    let l:ans = input('VimExplorer: create ' . len(l:new_files) . ' item(s)? [y/N] ')
-    if l:ans !~? '^y'
-      echo "\nAborted."
-      call s:Render(l:bufnr)
-      return
+    for l:buf in l:buffers
+      call s:Render(l:buf)
+    endfor
+  catch
+    let l:message = v:exception
+    if l:applied > 0
+      let l:message .= printf(' (%d operation(s) already applied; review disk before retrying)', l:applied)
     endif
-    echo ''
-  endif
-
-  for l:name in l:new_files
-    if l:name =~# '/$'
-      let l:bare  = l:name[:-2]
-      let l:dname = l:dir . '/' . l:bare
-      let l:src_path = s:FindInOtherBuffers(l:bare, l:dir)
-      if l:src_path !=# ''
-        if has_key(s:cut_paths, l:src_path)
-          if rename(l:src_path, l:dname) !=# 0
-            echohl ErrorMsg | echo 'VimExplorer: failed to move dir: ' . l:src_path | echohl None
-          else
-            unlet s:cut_paths[l:src_path]
-            echo 'Moved: ' . l:src_path . ' → ' . l:dname
-          endif
-        else
-          let l:out = system('cp -r ' . shellescape(l:src_path) . ' ' . shellescape(l:dname))
-          if v:shell_error !=# 0
-            echohl ErrorMsg | echo 'VimExplorer: failed to copy dir: ' . l:src_path | echohl None
-          else
-            if has_key(s:yank_paths, l:src_path)
-              unlet s:yank_paths[l:src_path]
-            endif
-            echo 'Copied: ' . l:src_path . ' → ' . l:dname
-          endif
-        endif
-      else
-        if mkdir(l:dname, 'p') ==# 0
-          echohl ErrorMsg | echo 'VimExplorer: failed to create dir: ' . l:dname | echohl None
-        else
-          echo 'Created dir: ' . l:name
-        endif
-      endif
-    else
-      let l:fpath = l:dir . '/' . l:name
-      let l:src_path = s:FindInOtherBuffers(l:name, l:dir)
-      if l:src_path ==# ''
-        let l:src_path = s:ConsumePendingPaste(l:bufnr, l:name, l:new_names_bare, l:dir)
-      endif
-      if l:src_path !=# ''
-        let l:fparent = fnamemodify(l:fpath, ':h')
-        if !isdirectory(l:fparent)
-          call mkdir(l:fparent, 'p')
-        endif
-        if has_key(s:cut_paths, l:src_path)
-          if rename(l:src_path, l:fpath) !=# 0
-            echohl ErrorMsg | echo 'VimExplorer: failed to move to: ' . l:fpath | echohl None
-          else
-            unlet s:cut_paths[l:src_path]
-            echo 'Moved: ' . l:src_path . ' → ' . l:fpath
-          endif
-        else
-          if isdirectory(l:src_path)
-            let l:out = system('cp -r ' . shellescape(l:src_path) . ' ' . shellescape(l:fpath))
-            if v:shell_error !=# 0
-              echohl ErrorMsg | echo 'VimExplorer: failed to copy dir: ' . l:src_path | echohl None
-            else
-              echo 'Copied: ' . l:src_path . ' → ' . l:fpath
-            endif
-          else
-            let l:content = readfile(l:src_path, 'b')
-            if writefile(l:content, l:fpath, 'b') !=# 0
-              echohl ErrorMsg | echo 'VimExplorer: failed to copy to: ' . l:fpath | echohl None
-            else
-              if has_key(s:yank_paths, l:src_path)
-                unlet s:yank_paths[l:src_path]
-              endif
-              echo 'Copied: ' . l:src_path . ' → ' . l:fpath
-            endif
-          endif
-        endif
-      else
-        let l:fparent = fnamemodify(l:fpath, ':h')
-        if !isdirectory(l:fparent)
-          call mkdir(l:fparent, 'p')
-        endif
-        if writefile([], l:fpath) !=# 0
-          echohl ErrorMsg | echo 'VimExplorer: failed to create file: ' . l:fpath | echohl None
-        else
-          echo 'Created: ' . l:name
-        endif
-      endif
-    endif
-  endfor
-
-  if has_key(s:pending_pastes, l:bufnr)
-    unlet s:pending_pastes[l:bufnr]
-  endif
-  call s:Render(l:bufnr)
-  setlocal nomodified
+    echoerr l:message
+  endtry
 endfunction
 
 function! vimexplorer#Refresh() abort
   let l:bufnr = bufnr('%')
-  if has_key(s:state, l:bufnr)
-    call s:SetupBuffer(s:state[l:bufnr].dir)
+  if has_key(s:state, l:bufnr) && !&l:modified
     call s:Render(l:bufnr)
+  endif
+endfunction
+
+function! vimexplorer#Forget(bufnr) abort
+  if has_key(s:state, a:bufnr)
+    call remove(s:state, a:bufnr)
   endif
 endfunction
 
@@ -265,7 +303,7 @@ function! vimexplorer#Enter() abort
     return
   endif
 
-  let l:target = l:dir . '/' . l:name
+  let l:target = s:Join(l:dir, l:name)
 
   if isdirectory(l:target)
     call vimexplorer#Open(l:target)
@@ -287,7 +325,7 @@ function! vimexplorer#OpenExternal() abort
   if l:name ==# ''
     return
   endif
-  let l:target = s:state[l:bufnr].dir . '/' . l:name
+  let l:target = s:Join(s:state[l:bufnr].dir, l:name)
   let l:opener = has('macunix') ? 'open' : 'xdg-open'
   let l:out = system(l:opener . ' ' . shellescape(l:target))
   if v:shell_error !=# 0
@@ -317,6 +355,10 @@ function! vimexplorer#ToggleHidden() abort
     return
   endif
   let l:st = s:state[l:bufnr]
+  if &l:modified
+    echo 'VimExplorer: save your edits before changing the view'
+    return
+  endif
   let l:st.show_hidden = !l:st.show_hidden
   call s:Render(l:bufnr)
 endfunction
@@ -327,53 +369,12 @@ function! vimexplorer#ToggleDetail() abort
     return
   endif
   let l:st = s:state[l:bufnr]
+  if &l:modified
+    echo 'VimExplorer: save your edits before changing the view'
+    return
+  endif
   let l:st.detail = !l:st.detail
   call s:Render(l:bufnr)
-endfunction
-
-function! vimexplorer#Cut() abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
-    return
-  endif
-  let l:name = s:NameUnderCursor()
-  if l:name ==# ''
-    return
-  endif
-  let l:path = s:state[l:bufnr].dir . '/' . l:name
-  let s:cut_paths[l:path] = 1
-  if has_key(s:yank_paths, l:path)
-    unlet s:yank_paths[l:path]
-  endif
-  normal! dd
-endfunction
-
-function! vimexplorer#CutVisual() abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
-    return
-  endif
-  let l:dir = s:state[l:bufnr].dir
-  let l:start = line("'<")
-  let l:end   = line("'>")
-  for l:lnum in range(l:start, l:end)
-    let l:line = getline(l:lnum)
-    if l:line =~# '^"' || l:line =~# '^\s*$'
-      continue
-    endif
-    let l:detail = get(get(s:state, l:bufnr, {}), 'detail', 0)
-    if l:detail && l:line =~# '^\S\{10\}\s'
-      let l:name = l:line[20:]
-    else
-      let l:name = l:line
-    endif
-    let l:name = trim(substitute(l:name, '/$', '', ''))
-    if l:name !=# ''
-      let l:path = l:dir . '/' . l:name
-      let s:cut_paths[l:path] = 1
-    endif
-  endfor
-  normal! gvd
 endfunction
 
 function! vimexplorer#CopyPath() abort
@@ -385,7 +386,7 @@ function! vimexplorer#CopyPath() abort
   if l:name ==# ''
     return
   endif
-  let l:path = s:state[l:bufnr].dir . '/' . l:name
+  let l:path = s:Join(s:state[l:bufnr].dir, l:name)
   call setreg('"', l:path)
 
   for [l:available, l:command] in [
@@ -431,143 +432,6 @@ function! vimexplorer#CopyPath() abort
   echohl None
 endfunction
 
-function! vimexplorer#Yank() abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
-    return
-  endif
-  let l:name = s:NameUnderCursor()
-  if l:name ==# ''
-    return
-  endif
-  let l:path = s:state[l:bufnr].dir . '/' . l:name
-  " Remove from cut set in case a previous dd was undone
-  if has_key(s:cut_paths, l:path)
-    unlet s:cut_paths[l:path]
-  endif
-  let s:yank_paths[l:path] = 1
-  normal! yy
-endfunction
-
-function! vimexplorer#YankVisual() abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
-    return
-  endif
-  let l:dir = s:state[l:bufnr].dir
-  let l:start = line("'<")
-  let l:end   = line("'>")
-  for l:lnum in range(l:start, l:end)
-    let l:line = getline(l:lnum)
-    if l:line =~# '^"' || l:line =~# '^\s*$'
-      continue
-    endif
-    let l:detail = get(get(s:state, l:bufnr, {}), 'detail', 0)
-    if l:detail && l:line =~# '^\S\{10\}\s'
-      let l:name = l:line[20:]
-    else
-      let l:name = l:line
-    endif
-    let l:name = trim(substitute(l:name, '/$', '', ''))
-    if l:name !=# ''
-      let l:path = l:dir . '/' . l:name
-      if has_key(s:cut_paths, l:path)
-        unlet s:cut_paths[l:path]
-      endif
-      let s:yank_paths[l:path] = 1
-    endif
-  endfor
-  normal! gvy
-endfunction
-
-function! vimexplorer#Paste(cmd) abort
-  let l:bufnr = bufnr('%')
-  if !has_key(s:state, l:bufnr)
-    execute 'normal! ' . a:cmd
-    return
-  endif
-
-  let l:dir = s:state[l:bufnr].dir
-  let l:line = split(getreg('"'), "\n")[0]
-  let l:detail = get(s:state[l:bufnr], 'detail', 0)
-  if l:detail && l:line =~# '^\S\{10\}\s'
-    let l:line = l:line[20:]
-  endif
-  let l:pasted_name = trim(substitute(l:line, '/$', '', ''))
-
-  let l:src = s:FindInOtherBuffers(l:pasted_name, l:dir)
-  if l:src ==# ''
-    let l:same = l:dir . '/' . l:pasted_name
-    if (has_key(s:yank_paths, l:same) || has_key(s:cut_paths, l:same))
-          \ && (filereadable(l:same) || isdirectory(l:same))
-      let l:src = l:same
-    endif
-  endif
-
-  execute 'normal! ' . a:cmd
-  let l:pasted_lnum = line('.')
-
-  if l:src !=# ''
-    if !has_key(s:pending_pastes, l:bufnr)
-      let s:pending_pastes[l:bufnr] = []
-    endif
-    call add(s:pending_pastes[l:bufnr], {
-          \ 'pasted_name': l:pasted_name,
-          \ 'src_path':    l:src,
-          \ 'pasted_lnum': l:pasted_lnum,
-          \ })
-  endif
-endfunction
-
-" Match a pending paste to a new filename during Save().
-" Direct name match first; then rename detection:
-"   cross-dir: pasted name absent from buffer → renamed
-"   same-dir:  original keeps pasted name forever; resolve by reading the
-"              current content of the recorded paste line number
-function! s:ConsumePendingPaste(bufnr, new_name, all_new_names, current_dir) abort
-  if !has_key(s:pending_pastes, a:bufnr)
-    return ''
-  endif
-  let l:list = s:pending_pastes[a:bufnr]
-
-  for l:i in range(len(l:list))
-    if l:list[l:i].pasted_name ==# a:new_name
-      let l:src = l:list[l:i].src_path
-      call remove(l:list, l:i)
-      return l:src
-    endif
-  endfor
-
-  for l:i in range(len(l:list))
-    let l:p = l:list[l:i]
-    let l:same_dir_paste = (fnamemodify(l:p.src_path, ':h') ==# a:current_dir)
-    if l:same_dir_paste
-      " Resolve by reading the actual current name at the pasted line number
-      let l:raw = getbufline(a:bufnr, l:p.pasted_lnum)
-      if empty(l:raw)
-        continue
-      endif
-      let l:raw_line = l:raw[0]
-      if l:raw_line =~# '^\S\{10\}\s'
-        let l:raw_line = l:raw_line[20:]
-      endif
-      let l:current_name = trim(substitute(l:raw_line, '/$', '', ''))
-      if l:current_name !=# a:new_name
-        continue
-      endif
-      let l:src = l:p.src_path
-      call remove(l:list, l:i)
-      return l:src
-    elseif index(a:all_new_names, l:p.pasted_name) ==# -1
-      let l:src = l:p.src_path
-      call remove(l:list, l:i)
-      return l:src
-    endif
-  endfor
-
-  return ''
-endfunction
-
 function! s:SetupBuffer(dir) abort
   let l:bufnr = bufnr('%')
 
@@ -577,6 +441,7 @@ function! s:SetupBuffer(dir) abort
   setlocal filetype=vimexplorer
   setlocal nolist
   setlocal nowrap
+  setlocal conceallevel=2 concealcursor=nvic
   setlocal nonumber
   setlocal norelativenumber
   setlocal nobuflisted
@@ -586,7 +451,7 @@ function! s:SetupBuffer(dir) abort
     let s:state[l:bufnr] = {}
   endif
   let s:state[l:bufnr].dir           = a:dir
-  let s:state[l:bufnr].names         = []
+  let s:state[l:bufnr].ids           = []
   let s:state[l:bufnr].show_hidden   = get(s:state[l:bufnr], 'show_hidden',   g:vimexplorer_show_hidden)
   let s:state[l:bufnr].detail        = get(s:state[l:bufnr], 'detail',        g:vimexplorer_detail)
   let s:state[l:bufnr].show_header   = get(s:state[l:bufnr], 'show_header',   g:vimexplorer_show_header)
@@ -599,13 +464,7 @@ function! s:SetupBuffer(dir) abort
   nnoremap <buffer> <silent> gd     :call vimexplorer#ToggleDetail()<CR>
   nnoremap <buffer> <silent> R      :call vimexplorer#Refresh()<CR>
   nnoremap <buffer> <silent> ?      :call vimexplorer#Help()<CR>
-  nnoremap <buffer> <silent> dd     :call vimexplorer#Cut()<CR>
-  xnoremap <buffer> <silent> d      :<C-u>call vimexplorer#CutVisual()<CR>
-  nnoremap <buffer> <silent> yy     :call vimexplorer#Yank()<CR>
-  xnoremap <buffer> <silent> y      :<C-u>call vimexplorer#YankVisual()<CR>
   nnoremap <buffer> <silent> gcp    :call vimexplorer#CopyPath()<CR>
-  nnoremap <buffer> <silent> p      :call vimexplorer#Paste('p')<CR>
-  nnoremap <buffer> <silent> P      :call vimexplorer#Paste('P')<CR>
 endfunction
 
 function! s:Render(bufnr) abort
@@ -618,34 +477,30 @@ function! s:Render(bufnr) abort
   let l:detail  = l:st.detail
   let l:show_h  = l:st.show_hidden
 
-  let l:entries = s:ReadDir(l:dir, l:show_h)
-
-  let l:lines = []
-  let l:names = []
-
-  if l:st.show_header
-    call add(l:lines, '" ' . l:dir)
-    call add(l:lines, '" [<CR>] open  [-] up  [gh] hidden  [gd] detail  [?] help')
-    call add(l:lines, '')
+  if !isdirectory(l:dir)
+    return
   endif
-
-  for l:e in l:entries
-    let l:display = s:FormatEntry(l:e, l:detail)
-    call add(l:lines, l:display)
-    call add(l:names, l:e.name)
+  let l:lines = l:st.show_header ? ['" ' . l:dir, s:hint, ''] : []
+  let l:ids = []
+  for l:entry in s:ReadDir(l:dir, l:show_h)
+    let l:id = get(s:path_ids, l:entry.path, '')
+    if empty(l:id) || s:entries[l:id].type !=# l:entry.type
+      let l:id = string(s:next_id)
+      let s:next_id += 1
+      let s:path_ids[l:entry.path] = l:id
+      let s:entries[l:id] = l:entry
+    endif
+    call add(l:ids, l:id)
+    call add(l:lines, '/' . l:id . ' ' . s:FormatEntry(l:entry, l:detail))
   endfor
 
-  " Write into buffer without triggering autocommands
-  let l:ma = &l:modifiable
-  setlocal modifiable
-  silent call deletebufline(a:bufnr, 1, '$')
-  silent call setbufline(a:bufnr, 1, l:lines)
-  setlocal nomodified
-  if !l:ma
-    setlocal nomodifiable
-  endif
-
-  let l:st.names = l:names
+  let l:modifiable = getbufvar(a:bufnr, '&modifiable')
+  call setbufvar(a:bufnr, '&modifiable', 1)
+  call setbufline(a:bufnr, 1, empty(l:lines) ? [''] : l:lines)
+  call deletebufline(a:bufnr, max([1, len(l:lines)]) + 1, '$')
+  call setbufvar(a:bufnr, '&modified', 0)
+  call setbufvar(a:bufnr, '&modifiable', l:modifiable)
+  let l:st.ids = l:ids
 endfunction
 
 function! s:ReadDir(dir, show_hidden) abort
@@ -657,15 +512,16 @@ function! s:ReadDir(dir, show_hidden) abort
 
   let l:entries = []
   for l:name in l:names
-    if l:name ==# ''
+    if l:name ==# '' || l:name =~# '[\r\n]'
       continue
     endif
-    let l:path = a:dir . '/' . l:name
+    let l:path = s:Join(a:dir, l:name)
     let l:is_dir = isdirectory(l:path)
     let l:entry  = {
           \ 'name':   l:name,
           \ 'path':   l:path,
           \ 'is_dir': l:is_dir,
+          \ 'type': getftype(l:path),
           \ 'size':   l:is_dir ? '' : s:HumanSize(getfsize(l:path)),
           \ 'perms':  s:FilePerms(l:path),
           \ }
@@ -690,49 +546,8 @@ function! s:FormatEntry(entry, detail) abort
 endfunction
 
 function! s:NameUnderCursor() abort
-  let l:line = getline('.')
-  if l:line =~# '^"' || l:line =~# '^\s*$'
-    return ''
-  endif
-
-  let l:bufnr = bufnr('%')
-  let l:detail = get(get(s:state, l:bufnr, {}), 'detail', 0)
-
-  if l:detail && l:line =~# '^\S\{10\}\s'
-    " detail prefix: perms(10) + 2sp + size(6) + 2sp = 20 chars
-    let l:name = l:line[20:]
-  else
-    let l:name = l:line
-  endif
-
-  let l:name = substitute(l:name, '/$', '', '')
-  return trim(l:name)
-endfunction
-
-function! s:ParseLines(lines) abort
-  let l:names = []
-  for l:line in a:lines
-    if l:line =~# '^"' || l:line =~# '^\s*$'
-      continue
-    endif
-
-    let l:bufnr = bufnr('%')
-    let l:detail = get(get(s:state, l:bufnr, {}), 'detail', 0)
-
-    if l:detail && l:line =~# '^\S\{10\}\s'
-      " detail prefix: perms(10) + 2sp + size(6) + 2sp = 20 chars
-      let l:name = l:line[20:]
-    else
-      let l:name = l:line
-    endif
-
-    " Do NOT strip trailing slash — Save() uses it to detect directory creation
-    let l:name = trim(l:name)
-    if l:name !=# ''
-      call add(l:names, l:name)
-    endif
-  endfor
-  return l:names
+  let l:row = s:ParseRow(getline('.'), s:state[bufnr('%')].dir)
+  return get(l:row, 'name', '')
 endfunction
 
 function! s:CompareEntries(a, b) abort
@@ -762,10 +577,10 @@ function! s:FilePerms(path) abort
   if l:perms ==# ''
     return '----------'
   endif
-  if isdirectory(a:path)
-    return 'd' . l:perms
-  elseif getftype(a:path) ==# 'link'
+  if getftype(a:path) ==# 'link'
     return 'l' . l:perms
+  elseif isdirectory(a:path)
+    return 'd' . l:perms
   else
     return '-' . l:perms
   endif
@@ -780,22 +595,6 @@ function! vimexplorer#StatusLine() abort
   let l:h   = l:st.show_hidden ? '[H]' : ''
   let l:d   = l:st.detail      ? '[D]' : ''
   return ' VimExplorer  ' . l:st.dir . '  ' . l:h . l:d
-endfunction
-
-" Only returns a path if it was explicitly cut or yanked — prevents accidental
-" copy when a same-named file exists in another open explorer buffer.
-function! s:FindInOtherBuffers(name, current_dir) abort
-  for [l:bufnr, l:st] in items(s:state)
-    if l:st.dir ==# a:current_dir
-      continue
-    endif
-    let l:candidate = l:st.dir . '/' . a:name
-    if (filereadable(l:candidate) || isdirectory(l:candidate))
-          \ && (has_key(s:cut_paths, l:candidate) || has_key(s:yank_paths, l:candidate))
-      return l:candidate
-    endif
-  endfor
-  return ''
 endfunction
 
 function! vimexplorer#Help() abort

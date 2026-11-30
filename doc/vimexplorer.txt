@@ -51,7 +51,7 @@ Recommended mapping in your |vimrc|: >
     <C-v>       Open file under cursor in a vertical split
     <C-s>       Open file under cursor in a horizontal split
     R           Refresh the directory listing
-    :w          Apply all edits (rename / delete / create / copy / move)
+    :w          Preview and apply pending edits across explorer buffers
     q           Close the explorer buffer
     ?           Show a brief key binding summary
 
@@ -65,9 +65,12 @@ warning is shown and the path remains available in the unnamed register.
 ==============================================================================
 4. EDITING                                              *vimexplorer-editing*
 
+A write previews pending edits from all explorer buffers. Cancel keeps the
+edits. Destinations that already exist are rejected before applying the plan.
+
 RENAME~
-Edit the filename portion of a line. Save with |:w|. You will be prompted
-to confirm before any rename takes place.
+Edit the filename portion of an existing line. Save with |:w|. The entry
+ID travels with its line when reordered or pasted. Syntax conceals the ID.
 
     Before:  old_name.txt
     After:   new_name.txt
@@ -99,9 +102,7 @@ buffer with |:w|. The file is copied; the original is left untouched.
 
 MOVE FILE~
 Same as copy, but use |dd| instead of |yy| to cut the line. Save the
-destination buffer with |:w| and VimExplorer will move the file atomically.
-If the source buffer is also saved, the now-missing entry is silently
-ignored.
+destination buffer with |:w| to apply both edits as a move.
 
 DETAIL MODE~
 When detail mode is active (|gd| to toggle), each line is prefixed with

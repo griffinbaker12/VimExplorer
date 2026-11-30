@@ -59,14 +59,16 @@ nnoremap <silent> - :VimExplorer<CR>
 | `dd`      | Cut entry (move intent)             |
 | `p` / `P` | Paste yanked/cut entry              |
 | `R`       | Refresh listing                     |
-| `:w`      | Apply all pending edits             |
+| `:w`      | Preview and apply pending edits from all explorer buffers             |
 | `?`       | Show key binding summary            |
 
 ## Editing
 
-**Rename** — edit the filename on its line, then `:w`. Confirmation required.
+A write shows a single preview of pending changes across explorer buffers. Canceling keeps the edits. Destinations that already exist are rejected before applying the plan.
 
-**Delete** — `dd` to remove the line, then `:w`. Confirmation required.
+**Rename** — edit the filename on its existing line, then `:w`. Keep the entry ID with its line when reordering or yanking. The ID is concealed when syntax highlighting is enabled.
+
+**Delete** — `dd` to remove the line, then `:w`.
 
 **Create file** — add a new line with the filename, then `:w`. Nested paths are supported; parent dirs are created automatically.
 ```
@@ -82,7 +84,7 @@ logs/archive/
 
 **Copy** — `yy` on an entry in one explorer buffer, `p` in another, then `:w` in the destination. Works for files and directories (recursive).
 
-**Move** — same as copy but use `dd` instead of `yy`. The file/directory is moved atomically.
+**Move** — same as copy but use `dd` instead of `yy`. Saving applies the cut and paste together.
 
 `gcp` keeps the path in Vim's unnamed register and tries the system clipboard
 using `wl-copy`, `xclip`, `xsel`, `pbcopy`, or the editor's clipboard support.

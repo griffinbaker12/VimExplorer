@@ -101,7 +101,7 @@ let g:vimexplorer_detail      = 0   " show filenames without a permissions and s
 let g:vimexplorer_show_header = 0   " set to 1 to show the optional header
 ```
 
-The `gh` and `gd` settings carry across directories for the Vim session.
+The `gh` and `gd` settings carry across directories and restarts. VimExplorer saves them under `$XDG_STATE_HOME/vimexplorer` or `~/.local/state/vimexplorer`. Saved values take precedence over the defaults in your vimrc.
 Press `?` for keybinding help.
 
 ## Detail Mode

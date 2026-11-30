@@ -24,6 +24,8 @@ if !exists('g:vimexplorer_show_header')
   let g:vimexplorer_show_header = 0
 endif
 
+call vimexplorer#state#Load()
+
 " Commands
 " :VimExplorer [dir]   open explorer for [dir]
 command! -nargs=? -complete=dir VimExplorer call vimexplorer#Open(<q-args>)

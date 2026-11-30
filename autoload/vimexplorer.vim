@@ -372,6 +372,7 @@ function! s:ToggleView(option) abort
 
   let l:selected = s:NameUnderCursor()
   let g:[a:option] = !g:[a:option]
+  call vimexplorer#state#Save(a:option)
   for l:buf in map(keys(s:state), 'str2nr(v:val)')
     if bufloaded(l:buf) && !getbufvar(l:buf, '&modified')
       call s:Render(l:buf, l:buf == l:current ? l:selected : '')

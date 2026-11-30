@@ -39,7 +39,7 @@ Recommended mapping in your |vimrc|: >
 3. KEY BINDINGS                                            *vimexplorer-keys*
 
     <CR>        Open file or enter directory under cursor
-    gx          Open entry under cursor with xdg-open (absolute path)
+    gx          Open entry under cursor with the system opener
     gcp         Copy entry's absolute path to the clipboard
     -           Go up one directory
     <BS>        Go up one directory

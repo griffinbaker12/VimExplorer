@@ -49,7 +49,7 @@ nnoremap <silent> - :VimExplorer<CR>
 | Key       | Action                              |
 |-----------|-------------------------------------|
 | `<CR>`    | Open file / enter directory         |
-| `gx`      | Open entry with `xdg-open`           |
+| `gx`      | Open entry with the system opener           |
 | `gcp`     | Copy entry's absolute path          |
 | `-`       | Go up one directory                 |
 | `<BS>`    | Go up one directory                 |

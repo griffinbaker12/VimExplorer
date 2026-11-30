@@ -288,7 +288,8 @@ function! vimexplorer#OpenExternal() abort
     return
   endif
   let l:target = s:state[l:bufnr].dir . '/' . l:name
-  let l:out = system('xdg-open ' . shellescape(l:target))
+  let l:opener = has('macunix') ? 'open' : 'xdg-open'
+  let l:out = system(l:opener . ' ' . shellescape(l:target))
   if v:shell_error !=# 0
     echohl ErrorMsg
     echo 'VimExplorer: failed to open: ' . l:target . "\n" . l:out
@@ -802,7 +803,7 @@ function! vimexplorer#Help() abort
   echo 'VimExplorer key bindings'
   echo '────────────────────────'
   echo '<CR>    Open file / enter directory'
-  echo 'gx      Open entry with xdg-open'
+  echo 'gx      Open entry with the system opener'
   echo '-       Go up one directory'
   echo '<BS>    Go up one directory'
   echo 'gh      Toggle hidden files'

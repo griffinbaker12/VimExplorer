@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -21,7 +22,7 @@ class OpenExternalTest(unittest.TestCase):
 
     def check_gx(self, editor, detail, directory_entry):
         with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
+            tmp = Path(tmp).resolve()
             directory = tmp / 'explored directory'
             directory.mkdir()
             target = directory / "a 'quote' café #%.txt"
@@ -31,7 +32,7 @@ class OpenExternalTest(unittest.TestCase):
                 target.touch()
             bindir = tmp / 'bin'
             bindir.mkdir()
-            opener = bindir / 'xdg-open'
+            opener = bindir / ('open' if sys.platform == 'darwin' else 'xdg-open')
             opener.write_text('#!/bin/sh\nprintf "%s\\n" "$#" "$@" > "$CAPTURE"\n')
             opener.chmod(0o755)
             script = tmp / 'test.vim'
@@ -54,5 +55,5 @@ class OpenExternalTest(unittest.TestCase):
                 [editor, '-u', 'NONE', '-i', 'NONE', '-n', '-es', '-S', str(script)],
                 cwd=tmp, env=env, capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr.decode())
-            self.assertTrue(capture.exists(), 'gx did not invoke xdg-open')
+            self.assertTrue(capture.exists(), 'gx did not invoke the native opener')
             self.assertEqual(capture.read_text().splitlines(), ['1', str(target)])
